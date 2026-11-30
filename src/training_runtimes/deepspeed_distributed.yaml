@@ -19,11 +19,13 @@ spec:
       replicatedJobs:
         - name: launcher
           template:
+            metadata:
+              labels:
+                trainer.kubeflow.org/trainjob-ancestor-step: trainer
             spec:
               template:
                 metadata:
                   labels:
-                    trainer.kubeflow.org/trainjob-ancestor-step: trainer
                     sidecar.istio.io/inject: 'false'
                     # Opt out of Istio ambient mesh to enable pod-to-pod communication for distributed training.
                     istio.io/dataplane-mode: none
