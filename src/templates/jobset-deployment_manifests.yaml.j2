@@ -1,8 +1,13 @@
+# Source https://github.com/kubernetes-sigs/jobset/releases/download/v0.13.0/manifests.yaml
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   labels:
+    app.kubernetes.io/component: manager
+    app.kubernetes.io/created-by: jobset
+    app.kubernetes.io/instance: {{ app_name }}-jobset
     app.kubernetes.io/name: {{ app_name }}-jobset
+    app.kubernetes.io/part-of: jobset
     control-plane: {{ namespace }}-{{ app_name }}
   name: {{ app_name }}-jobset-controller-manager
   namespace: {{ namespace }}
@@ -18,6 +23,7 @@ spec:
         kubectl.kubernetes.io/default-container: manager
         sidecar.istio.io/inject: "false"
       labels:
+        app.kubernetes.io/instance: {{ app_name }}-jobset
         app.kubernetes.io/name: {{ app_name }}-jobset
         control-plane: {{ namespace }}-{{ app_name }}
     spec:
@@ -32,7 +38,7 @@ spec:
           httpGet:
             path: /healthz
             port: 8081
-          initialDelaySeconds: 15
+          initialDelaySeconds: 30
           periodSeconds: 20
         name: manager
         ports:

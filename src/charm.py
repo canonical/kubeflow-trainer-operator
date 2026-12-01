@@ -42,6 +42,7 @@ K8S_RESOURCE_FILES = [
     "src/templates/trainer-secret_manifests.yaml.j2",
     "src/templates/trainer-deployment_manifests.yaml.j2",
     "src/templates/trainer-validatingwebhookconfiguration_manifests.yaml.j2",
+    "src/templates/trainer-mutatingwebhookconfiguration_manifests.yaml.j2",
     "src/templates/trainer-service_manifests.yaml.j2",
     "src/templates/jobset-rbac_manifests.yaml.j2",
     "src/templates/jobset-secret_manifests.yaml.j2",
@@ -73,9 +74,14 @@ CRD_TRAINJOB_RESOURCE_FILES = [
 ]
 TRAINING_RUNTIMES_FILES = [
     "src/training_runtimes/deepspeed_distributed.yaml",
+    "src/training_runtimes/jax_distributed.yaml",
     "src/training_runtimes/mlx_distributed.yaml",
     "src/training_runtimes/mpi_distributed.yaml",
     "src/training_runtimes/torch_distributed.yaml",
+    "src/training_runtimes/torchtune_llama3_2_1b.yaml",
+    "src/training_runtimes/torchtune_llama3_2_3b.yaml",
+    "src/training_runtimes/torchtune_qwen2_5_1_5b.yaml",
+    "src/training_runtimes/xgboost_distributed.yaml",
 ]
 METRICS_PATH = "/metrics"
 METRICS_PORT = "8080"
@@ -468,7 +474,8 @@ def _extract_crds_names(manifest_files: list[str]):
     crds_yaml = yaml.safe_load_all(manifests)
     crds_names = []
     for crd in crds_yaml:
-        crds_names.append(crd.get("metadata").get("name"))
+        if crd:
+            crds_names.append(crd.get("metadata").get("name"))
     return crds_names
 
 

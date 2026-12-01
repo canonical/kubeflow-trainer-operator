@@ -1,3 +1,4 @@
+# Source https://github.com/kubeflow/trainer/blob/v2.4.0/manifests/base/manager/manager.yaml
 ---
 apiVersion: v1
 kind: Service
@@ -13,6 +14,10 @@ spec:
       port: {{ webhook_port }}
       protocol: TCP
       targetPort: {{ webhook_target_port }}
+    - name: status-server
+      port: 10443
+      protocol: TCP
+      targetPort: 10443
   selector:
     # label added to match only workload pod
     app.kubernetes.io/name: {{ app_name }}-manager

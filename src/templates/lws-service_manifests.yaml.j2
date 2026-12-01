@@ -1,7 +1,10 @@
+# Source https://github.com/kubernetes-sigs/lws/blob/v0.8.0/config/default/manager_metrics_service.yaml
+# Source https://github.com/kubernetes-sigs/lws/blob/v0.8.0/config/webhook/service.yaml
 apiVersion: v1
 kind: Service
 metadata:
   labels:
+    app.kubernetes.io/instance: {{ app_name }}-lws
     app.kubernetes.io/name: {{ app_name }}-lws
     control-plane: controller-manager
   name: {{ app_name }}-lws-controller-manager-metrics-service
@@ -13,6 +16,8 @@ spec:
     protocol: TCP
     targetPort: 8443
   selector:
+    app.kubernetes.io/instance: {{ app_name }}-lws
+    app.kubernetes.io/name: {{ app_name }}-lws
     app.kubernetes.io/component: {{ app_name }}-lws-controller
     control-plane: {{ app_name }}-controller-manager
 ---
@@ -22,8 +27,8 @@ metadata:
   labels:
     app.kubernetes.io/component: webhook
     app.kubernetes.io/created-by: lws
-    app.kubernetes.io/instance: webhook-service
-    app.kubernetes.io/name: {{ app_name }}-service
+    app.kubernetes.io/instance: {{ app_name }}-lws
+    app.kubernetes.io/name: {{ app_name }}-lws
     app.kubernetes.io/part-of: lws
   name: {{ app_name }}-lws-webhook-service
   namespace: {{ namespace }}
@@ -33,5 +38,7 @@ spec:
     protocol: TCP
     targetPort: {{ webhook_target_port }}
   selector:
+    app.kubernetes.io/instance: {{ app_name }}-lws
+    app.kubernetes.io/name: {{ app_name }}-lws
     app.kubernetes.io/component: {{ app_name }}-lws-controller
     control-plane: {{ app_name }}-controller-manager

@@ -1,3 +1,4 @@
+# Source https://github.com/kubeflow/trainer/blob/v2.4.0/manifests/base/manager/manager.yaml
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -27,9 +28,23 @@ spec:
           args:
             - --config=/controller_manager_config.yaml
             - --zap-log-level=2
+          ports:
+            - containerPort: 8081
+              name: health
+              protocol: TCP
+            - containerPort: 8080
+              name: metrics
+              protocol: TCP
+            - containerPort: 9443
+              name: webhook
+              protocol: TCP
+            - containerPort: 10443
+              name: status-server
+              protocol: TCP
           securityContext:
             allowPrivilegeEscalation: false
             runAsNonRoot: true
+            readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL

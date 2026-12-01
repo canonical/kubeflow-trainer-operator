@@ -41,6 +41,12 @@ METRICS_PATH = "/metrics"
 METRICS_PORT = 8080
 TRAINER_CRD_TRAINJOB_RESOURCE_FILE = "src/templates/trainer-crds_trainjob_manifests.yaml"
 TRAINER_CRD_RUNTIMES_RESOURCE_FILE = "src/templates/trainer-crds_runtimes_manifests.yaml"
+CRD_RESOURCE_FILES = [
+    TRAINER_CRD_RUNTIMES_RESOURCE_FILE,
+    TRAINER_CRD_TRAINJOB_RESOURCE_FILE,
+    "src/templates/jobset-crds_manifests.yaml.j2",
+    "src/templates/lws-crds_manifests.yaml.j2",
+]
 WEBHOOK_TARGET_PORT = "9443"
 JOBSET_DEPLOYMENT_YAML = yaml.safe_load(
     Template(JOBSET_DEPLOYMENT_FILE).render(
@@ -468,15 +474,17 @@ async def test_upgrade(ops_test: OpsTest):
 
     # check that all CRDs are installed and versions are correct
     test_crd_list = []
-    for crd in yaml.safe_load_all(
-        Path("./src/templates/trainer-crds_manifests.yaml.j2").read_text()
-    ):
-        test_crd_list.append(
-            (
-                crd["metadata"]["name"],
-                crd["metadata"]["annotations"]["controller-gen.kubebuilder.io/version"],
-            )
+    for crd_file in CRD_RESOURCE_FILES:
+        rendered = Template(Path(crd_file).read_text()).render(
+            app_name=APP_NAME, namespace=ops_test.model_name
         )
+        for crd in yaml.safe_load_all(rendered):
+            test_crd_list.append(
+                (
+                    crd["metadata"]["name"],
+                    crd["metadata"]["annotations"]["controller-gen.kubebuilder.io/version"],
+                )
+            )
     for crd in crd_list:
         assert (
             (crd.metadata.name, crd.metadata.annotations["controller-gen.kubebuilder.io/version"])

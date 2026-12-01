@@ -1,16 +1,19 @@
 # Copyright 2021 Canonical Ltd.
 # See LICENSE file for licensing details.
 
+from pathlib import Path
 from unittest.mock import MagicMock, call, patch
 
 import pytest
+import yaml
 from charmed_kubeflow_chisme.exceptions import GenericCharmRuntimeError
+from jinja2 import Template
 from lightkube.core.exceptions import ApiError
 from ops import ErrorStatus
 from ops.model import ActiveStatus, MaintenanceStatus, WaitingStatus
 from ops.testing import Harness
 
-from charm import KubeflowTrainerOperatorCharm
+from charm import TRAINING_RUNTIMES_FILES, KubeflowTrainerOperatorCharm
 
 
 class _FakeResponse:
@@ -50,6 +53,81 @@ def harness() -> Harness:
 
 class TestCharm:
     """Test class for KubeflowTrainerOperatorCharm."""
+
+    def test_v24_manifests_include_optimization_and_full_runtime_catalog(self):
+        """Check the v2.4 CRD, runtime catalog, and metrics compatibility contract."""
+        trainjob_crds = list(
+            yaml.safe_load_all(
+                Path("src/templates/trainer-crds_trainjob_manifests.yaml").read_text()
+            )
+        )
+        assert any(
+            crd["spec"]["names"]["kind"] == "OptimizationJob" for crd in trainjob_crds if crd
+        )
+
+        runtimes = [yaml.safe_load(Path(path).read_text()) for path in TRAINING_RUNTIMES_FILES]
+        assert {
+            "deepspeed-distributed",
+            "jax-distributed",
+            "mlx-distributed",
+            "mpi-distributed",
+            "torch-distributed",
+            "torchtune-llama3.2-1b",
+            "torchtune-llama3.2-3b",
+            "torchtune-qwen2.5-1.5b",
+            "xgboost-distributed",
+        } <= {runtime["metadata"]["name"] for runtime in runtimes}
+
+        config_maps = list(
+            yaml.safe_load_all(
+                Template(
+                    Path("src/templates/trainer-configmap_manifests.yaml.j2").read_text()
+                ).render(app_name="trainer", namespace="kubeflow", metrics_port=8080)
+            )
+        )
+        config = yaml.safe_load(config_maps[0]["data"]["controller_manager_config.yaml"])
+        assert config["metrics"] == {"bindAddress": ":8080", "secureServing": False}
+        assert config["certManagement"] == {
+            "enable": True,
+            "serviceName": "trainer-controller-manager",
+            "secretName": "trainer-webhook-cert",
+        }
+        assert config["statusServer"]["port"] == 10443
+
+    @pytest.mark.parametrize(
+        ("component", "control_plane"),
+        [("jobset", "kubeflow-trainer"), ("lws", "trainer-controller-manager")],
+    )
+    def test_controller_selectors_remain_upgrade_compatible(self, component, control_plane):
+        context = {
+            "app_name": "trainer",
+            "namespace": "kubeflow",
+            "webhook_port": 443,
+            "webhook_target_port": 9443,
+        }
+        deployment = yaml.safe_load(
+            Template(
+                Path(f"src/templates/{component}-deployment_manifests.yaml.j2").read_text()
+            ).render(**context)
+        )
+        selector = deployment["spec"]["selector"]["matchLabels"]
+        assert selector == {
+            "app.kubernetes.io/name": f"trainer-{component}",
+            "control-plane": control_plane,
+        }
+        pod_labels = deployment["spec"]["template"]["metadata"]["labels"]
+        assert selector.items() <= pod_labels.items()
+        assert "app.kubernetes.io/managed-by" not in pod_labels
+
+        services = yaml.safe_load_all(
+            Template(
+                Path(f"src/templates/{component}-service_manifests.yaml.j2").read_text()
+            ).render(**context)
+        )
+        for service in services:
+            service_selector = service["spec"]["selector"]
+            assert "app.kubernetes.io/managed-by" not in service_selector
+            assert service_selector.items() <= pod_labels.items()
 
     @patch("charm.KubeflowTrainerOperatorCharm.k8s_resource_handler")
     @patch("charm.KubeflowTrainerOperatorCharm.crd_resource_handler")

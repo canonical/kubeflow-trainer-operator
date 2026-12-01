@@ -18,6 +18,14 @@ While it is possible to deploy the Training Operator as a standalone operator, i
 deployed alongside other components included in the Kubeflow bundle. For installation steps, please
 refer to the [installation][4] guide.
 
+### Upgrading to Trainer v2.4
+
+Before upgrading, allow suspended `TrainJob`s that use the MPI plugin (including DeepSpeed and MLX
+runtimes) to complete. They may fail to resume after the upgrade because v2.4 adds PRTE environment
+variables that cannot be applied to an existing immutable JobSet. If an affected job is still
+suspended after upgrading, recreate it.
+See the [pinned v2.4.0 release notes](https://github.com/kubeflow/trainer/blob/a7b05c24ff0f145368529b5d180c223baf965ef5/CHANGELOG/CHANGELOG-2.4.md).
+
 [1]: https://www.kubeflow.org/docs/components/trainer/
 [2]: https://github.com/kubeflow/manifests/tree/master/applications/trainer
 [3]: https://github.com/canonical/bundle-kubeflow

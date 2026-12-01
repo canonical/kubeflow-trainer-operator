@@ -1,11 +1,19 @@
+# Source https://github.com/kubernetes-sigs/lws/blob/v0.8.0/config/rbac/leader_election_role.yaml
+# Source https://github.com/kubernetes-sigs/lws/blob/v0.8.0/config/rbac/role.yaml
+# Source https://github.com/kubernetes-sigs/lws/blob/v0.8.0/config/rbac/auth_proxy_client_clusterrole.yaml
+# Source https://github.com/kubernetes-sigs/lws/blob/v0.8.0/config/rbac/auth_proxy_role.yaml
+# Source https://github.com/kubernetes-sigs/lws/blob/v0.8.0/config/rbac/leader_election_role_binding.yaml
+# Source https://github.com/kubernetes-sigs/lws/blob/v0.8.0/config/rbac/role_binding.yaml
+# Source https://github.com/kubernetes-sigs/lws/blob/v0.8.0/config/rbac/auth_proxy_client_binding.yaml
+# Source https://github.com/kubernetes-sigs/lws/blob/v0.8.0/config/rbac/auth_proxy_role_binding.yaml
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   labels:
     app.kubernetes.io/component: rbac
     app.kubernetes.io/created-by: lws
-    app.kubernetes.io/instance: leader-election-role
-    app.kubernetes.io/name: role
+    app.kubernetes.io/instance: {{ app_name }}-lws
+    app.kubernetes.io/name: {{ app_name }}-lws
     app.kubernetes.io/part-of: lws
   name: {{ app_name }}-lws-leader-election-role
   namespace: {{ namespace }}
@@ -45,6 +53,9 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
+  labels:
+    app.kubernetes.io/instance: {{ app_name }}-lws
+    app.kubernetes.io/name: {{ app_name }}-lws
   name: {{ app_name }}-lws-manager-role
 rules:
 - apiGroups:
@@ -167,8 +178,8 @@ kind: ClusterRole
 metadata:
   labels:
     app.kubernetes.io/created-by: lws
-    app.kubernetes.io/instance: metrics-reader
-    app.kubernetes.io/name: clusterrole
+    app.kubernetes.io/instance: {{ app_name }}-lws
+    app.kubernetes.io/name: {{ app_name }}-lws
     app.kubernetes.io/part-of: lws
   name: {{ app_name }}-lws-metrics-reader
 rules:
@@ -182,8 +193,8 @@ kind: ClusterRole
 metadata:
   labels:
     app.kubernetes.io/created-by: lws
-    app.kubernetes.io/instance: proxy-role
-    app.kubernetes.io/name: clusterrole
+    app.kubernetes.io/instance: {{ app_name }}-lws
+    app.kubernetes.io/name: {{ app_name }}-lws
     app.kubernetes.io/part-of: lws
   name: {{ app_name }}-lws-proxy-role
 rules:
@@ -206,8 +217,8 @@ metadata:
   labels:
     app.kubernetes.io/component: rbac
     app.kubernetes.io/created-by: lws
-    app.kubernetes.io/instance: leader-election-rolebinding
-    app.kubernetes.io/name: rolebinding
+    app.kubernetes.io/instance: {{ app_name }}-lws
+    app.kubernetes.io/name: {{ app_name }}-lws
     app.kubernetes.io/part-of: lws
   name: {{ app_name }}-lws-leader-election-rolebinding
   namespace: {{ namespace }}
@@ -226,8 +237,8 @@ metadata:
   labels:
     app.kubernetes.io/component: rbac
     app.kubernetes.io/created-by: lws
-    app.kubernetes.io/instance: manager-rolebinding
-    app.kubernetes.io/name: clusterrolebinding
+    app.kubernetes.io/instance: {{ app_name }}-lws
+    app.kubernetes.io/name: {{ app_name }}-lws
     app.kubernetes.io/part-of: lws
   name: {{ app_name }}-lws-manager-rolebinding
 roleRef:
@@ -242,6 +253,9 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
+  labels:
+    app.kubernetes.io/instance: {{ app_name }}-lws
+    app.kubernetes.io/name: {{ app_name }}-lws
   name: {{ app_name }}-lws-metrics-reader-rolebinding
 roleRef:
   apiGroup: rbac.authorization.k8s.io
@@ -257,8 +271,8 @@ kind: ClusterRoleBinding
 metadata:
   labels:
     app.kubernetes.io/created-by: lws
-    app.kubernetes.io/instance: proxy-rolebinding
-    app.kubernetes.io/name: clusterrolebinding
+    app.kubernetes.io/instance: {{ app_name }}-lws
+    app.kubernetes.io/name: {{ app_name }}-lws
     app.kubernetes.io/part-of: lws
   name: {{ app_name }}-lws-proxy-rolebinding
 roleRef:

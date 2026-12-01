@@ -1,3 +1,6 @@
+# Source https://github.com/kubeflow/trainer/blob/v2.4.0/manifests/base/rbac/role.yaml
+# Source https://github.com/kubeflow/trainer/blob/v2.4.0/manifests/base/rbac/public_configmap_role.yaml
+{# App names stay charm-derived. #}
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -18,6 +21,27 @@ rules:
 - apiGroups:
   - ""
   resources:
+  - limitranges
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - ""
+  resources:
+  - services
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - ""
+  - events.k8s.io
+  resources:
   - events
   verbs:
   - create
@@ -25,22 +49,39 @@ rules:
   - update
   - watch
 - apiGroups:
-  - ""
-  resources:
-  - limitranges
-  verbs:
-  - get
-  - list
-  - watch
-- apiGroups:
   - admissionregistration.k8s.io
   resources:
+  - mutatingwebhookconfigurations
   - validatingwebhookconfigurations
   verbs:
   - get
   - list
   - update
   - watch
+- apiGroups:
+  - apps
+  resources:
+  - deployments
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - authentication.k8s.io
+  resources:
+  - tokenreviews
+  verbs:
+  - create
+- apiGroups:
+  - authorization.k8s.io
+  resources:
+  - subjectaccessreviews
+  verbs:
+  - create
 - apiGroups:
   - coordination.k8s.io
   resources:
@@ -56,6 +97,7 @@ rules:
   - jobsets
   verbs:
   - create
+  - delete
   - get
   - list
   - patch
@@ -70,7 +112,38 @@ rules:
   - list
   - watch
 - apiGroups:
+  - scheduling.k8s.io
+  resources:
+  - podgroups
+  - workloads
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - watch
+- apiGroups:
+  - scheduling.k8s.io
+  resources:
+  - priorityclasses
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
   - scheduling.volcano.sh
+  resources:
+  - podgroups
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
   - scheduling.x-k8s.io
   resources:
   - podgroups
@@ -85,8 +158,8 @@ rules:
   - trainer.kubeflow.org
   resources:
   - clustertrainingruntimes
+  - optimizationjobs
   - trainingruntimes
-  - trainjobs
   verbs:
   - get
   - list
@@ -97,6 +170,8 @@ rules:
   - trainer.kubeflow.org
   resources:
   - clustertrainingruntimes/finalizers
+  - optimizationjobs/finalizers
+  - optimizationjobs/status
   - trainingruntimes/finalizers
   - trainjobs/finalizers
   - trainjobs/status
@@ -104,6 +179,34 @@ rules:
   - get
   - patch
   - update
+- apiGroups:
+  - trainer.kubeflow.org
+  resources:
+  - trainjobs
+  verbs:
+  - create
+  - get
+  - list
+  - patch
+  - update
+  - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ app_name }}-public
+  namespace: {{ namespace }}
+rules:
+- apiGroups:
+  - ""
+  resourceNames:
+  - {{ app_name }}-public
+  resources:
+  - configmaps
+  verbs:
+  - get
+  - list
+  - watch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
@@ -150,7 +253,20 @@ rules:
   - apiGroups:
       - trainer.kubeflow.org
     resources:
+      - optimizationjobs
+    verbs:
+      - create
+      - delete
+      - get
+      - list
+      - patch
+      - update
+      - watch
+  - apiGroups:
+      - trainer.kubeflow.org
+    resources:
       - trainjobs/status
+      - optimizationjobs/status
     verbs:
       - get
   - apiGroups:
@@ -173,6 +289,20 @@ rules:
       - get
       - list
       - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ app_name }}-view-cluster-runtimes
+rules:
+  - apiGroups:
+      - trainer.kubeflow.org
+    resources:
+      - clustertrainingruntimes
+    verbs:
+      - get
+      - list
+      - watch
 
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -186,6 +316,7 @@ rules:
       - trainer.kubeflow.org
     resources:
       - clustertrainingruntimes
+      - optimizationjobs
       - trainingruntimes
       - trainjobs
     verbs:
@@ -196,5 +327,6 @@ rules:
       - trainer.kubeflow.org
     resources:
       - trainjobs/status
+      - optimizationjobs/status
     verbs:
       - get
