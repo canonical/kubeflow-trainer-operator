@@ -160,7 +160,7 @@ jobs:
           sudo concierge prepare --trace
 
       - name: Configure Cilium for Canonical K8s
-        if: matrix.test-type == 'integration-ambient'
+        if: matrix.test-type == 'integration-ambient' || matrix.test-type == 'integration-with-profiles'
         run: |
           # for context, see https://docs.cilium.io/en/stable/network/servicemesh/istio/
           kubectl -n kube-system patch configmap cilium-config --type merge --patch '{"data":{"bpf-lb-sock-hostns-only":"true"}}'

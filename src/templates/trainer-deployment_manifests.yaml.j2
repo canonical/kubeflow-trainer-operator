@@ -18,7 +18,6 @@ spec:
       labels:
         app.kubernetes.io/name: {{ app_name }}-manager
         app.kubernetes.io/component: manager
-        sidecar.istio.io/inject: "false"
     spec:
       containers:
         - name: manager

@@ -13,7 +13,7 @@
 # limitations under the License.
 
 # Source https://github.com/kubeflow/trainer/blob/v2.4.0/manifests/base/runtimes/deepspeed_distributed.yaml
-# Charm adaptation: disable Istio injection for MPI pod-to-pod communication.
+# Charm adaptation: opt out of Istio ambient mesh for MPI pod-to-pod communication.
 apiVersion: trainer.kubeflow.org/v1alpha1
 kind: ClusterTrainingRuntime
 metadata:
@@ -44,7 +44,6 @@ spec:
               template:
                 metadata:
                   labels:
-                    sidecar.istio.io/inject: "false"
                     istio.io/dataplane-mode: none
                 spec:
                   securityContext:
@@ -76,7 +75,6 @@ spec:
               template:
                 metadata:
                   labels:
-                    sidecar.istio.io/inject: "false"
                     istio.io/dataplane-mode: none
                 spec:
                   securityContext:

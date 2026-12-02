@@ -8,7 +8,7 @@ from pathlib import Path
 import lightkube
 import pytest
 import yaml
-from charms_dependencies import ISTIO_PILOT, KUBEFLOW_PROFILES, KUBEFLOW_ROLES
+from charms_dependencies import ISTIO_K8S, KUBEFLOW_PROFILES, KUBEFLOW_ROLES
 from lightkube import codecs
 from lightkube.generic_resource import create_global_resource
 from lightkube.resources.core_v1 import ServiceAccount
@@ -29,10 +29,6 @@ PROFILE_NAME = "profile-example"
 PROFILE_FILE_PATH = basedir / "tests/integration/profile.yaml"
 PROFILE_FILE = yaml.safe_load(PROFILE_FILE_PATH.read_text())
 APP_NAME = "kubeflow-trainer"
-
-ISTIO_PILOT_NAME = "istio-pilot"
-ISTIO_PILOT_CHANNEL = "latest/edge"
-ISTIO_PILOT_TRUST = True
 
 log = logging.getLogger(__name__)
 
@@ -63,24 +59,33 @@ async def test_build_and_deploy(ops_test: OpsTest, request: pytest.FixtureReques
 
     await ops_test.model.deploy(entity_url, application_name=APP_NAME, trust=True)
 
-    # Deploy kubeflow-roles and kubeflow-profiles to create a Profile
+    # Deploy kubeflow-roles to grant permissions in the Profile namespace.
     await ops_test.model.deploy(
         entity_url=KUBEFLOW_ROLES.charm,
         channel=KUBEFLOW_ROLES.channel,
         trust=KUBEFLOW_ROLES.trust,
     )
+    # The profile controller needs the AuthorizationPolicy CRD supplied by istio-k8s.
+    # TODO: Replace this CLI workaround when migrating to Jubilant; python-libjuju used by
+    # pytest-operator does not support the Ubuntu 26.04 base used by this Istio charm.
+    await ops_test.juju(
+        "deploy",
+        ISTIO_K8S.charm,
+        "--channel",
+        ISTIO_K8S.channel,
+        "--trust",
+        "--config",
+        "platform=",
+        check=True,
+    )
+    await ops_test.model.wait_for_idle(
+        apps=[ISTIO_K8S.charm], status="active", raise_on_error=False, timeout=60 * 15
+    )
+
     await ops_test.model.deploy(
         entity_url=KUBEFLOW_PROFILES.charm,
         channel=KUBEFLOW_PROFILES.channel,
         trust=KUBEFLOW_PROFILES.trust,
-    )
-
-    # The profile controller needs AuthorizationPolicies to create Profiles
-    # Let's just deploy istio-pilot to provide the k8s cluster with this CRD
-    await ops_test.model.deploy(
-        entity_url=ISTIO_PILOT.charm,
-        channel=ISTIO_PILOT.channel,
-        trust=ISTIO_PILOT.trust,
     )
 
     await ops_test.model.wait_for_idle(

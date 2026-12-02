@@ -18,6 +18,20 @@ While it is possible to deploy the Training Operator as a standalone operator, i
 deployed alongside other components included in the Kubeflow bundle. For installation steps, please
 refer to the [installation][4] guide.
 
+### Istio integration
+
+The charm supports standalone operation or Istio ambient through the `service-mesh`
+relation. Legacy Istio sidecar mode is not supported. All bundled training runtime pod
+templates opt out of the ambient dataplane with `istio.io/dataplane-mode: none` so that
+distributed training pods can communicate directly.
+
+Before upgrading a legacy sidecar installation, complete active training jobs and disable
+namespace-level sidecar injection, including `istio-injection=enabled` or injection-enabled
+`istio.io/rev` labels. Remove any other legacy sidecar-injection settings on your workloads.
+Removing the charm's injection opt-outs does not disable namespace-level injection.
+The charm does not automatically change namespace settings, remove injected sidecars, or
+restart existing workloads; recreate affected pods or jobs as part of your migration.
+
 ### Upgrading to Trainer v2.4
 
 Before upgrading, allow suspended `TrainJob`s that use the MPI plugin (including DeepSpeed and MLX
