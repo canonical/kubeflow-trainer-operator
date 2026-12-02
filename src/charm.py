@@ -76,7 +76,6 @@ TRAINING_RUNTIMES_FILES = [
     "src/training_runtimes/deepspeed_distributed.yaml",
     "src/training_runtimes/jax_distributed.yaml",
     "src/training_runtimes/mlx_distributed.yaml",
-    "src/training_runtimes/mpi_distributed.yaml",
     "src/training_runtimes/torch_distributed.yaml",
     "src/training_runtimes/torchtune_llama3_2_1b.yaml",
     "src/training_runtimes/torchtune_llama3_2_3b.yaml",

@@ -70,13 +70,12 @@ class TestCharm:
             "deepspeed-distributed",
             "jax-distributed",
             "mlx-distributed",
-            "mpi-distributed",
             "torch-distributed",
             "torchtune-llama3.2-1b",
             "torchtune-llama3.2-3b",
             "torchtune-qwen2.5-1.5b",
             "xgboost-distributed",
-        } <= {runtime["metadata"]["name"] for runtime in runtimes}
+        } == {runtime["metadata"]["name"] for runtime in runtimes}
 
         config_maps = list(
             yaml.safe_load_all(

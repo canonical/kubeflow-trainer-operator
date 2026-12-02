@@ -26,6 +26,11 @@ variables that cannot be applied to an existing immutable JobSet. If an affected
 suspended after upgrading, recreate it.
 See the [pinned v2.4.0 release notes](https://github.com/kubeflow/trainer/blob/a7b05c24ff0f145368529b5d180c223baf965ef5/CHANGELOG/CHANGELOG-2.4.md).
 
+The charm no longer ships the legacy `mpi-distributed` runtime or its example. Use the upstream
+DeepSpeed or MLX runtimes for MPI-based training. Existing `mpi-distributed` runtimes are not
+automatically deleted on upgrade; after migrating their jobs, remove the old runtime with
+`kubectl delete clustertrainingruntime mpi-distributed`.
+
 [1]: https://www.kubeflow.org/docs/components/trainer/
 [2]: https://github.com/kubeflow/manifests/tree/master/applications/trainer
 [3]: https://github.com/canonical/bundle-kubeflow
