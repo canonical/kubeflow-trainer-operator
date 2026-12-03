@@ -1,16 +1,22 @@
 # Copyright 2021 Canonical Ltd.
 # See LICENSE file for licensing details.
 
+from pathlib import Path
 from unittest.mock import MagicMock, call, patch
 
 import pytest
-from charmed_kubeflow_chisme.exceptions import GenericCharmRuntimeError
+import yaml
+from charmed_kubeflow_chisme.exceptions import ErrorWithStatus, GenericCharmRuntimeError
+from jinja2 import Template
 from lightkube.core.exceptions import ApiError
+from lightkube.models.meta_v1 import ObjectMeta
+from lightkube.models.rbac_v1 import RoleRef, Subject
+from lightkube.resources.rbac_authorization_v1 import ClusterRoleBinding
 from ops import ErrorStatus
-from ops.model import ActiveStatus, MaintenanceStatus, WaitingStatus
+from ops.model import ActiveStatus, BlockedStatus, MaintenanceStatus, WaitingStatus
 from ops.testing import Harness
 
-from charm import KubeflowTrainerOperatorCharm
+from charm import TRAINING_RUNTIMES_FILES, KubeflowTrainerOperatorCharm
 
 
 class _FakeResponse:
@@ -51,6 +57,111 @@ def harness() -> Harness:
 class TestCharm:
     """Test class for KubeflowTrainerOperatorCharm."""
 
+    def test_v24_manifests_include_optimization_and_full_runtime_catalog(self):
+        """Check the v2.4 CRD, runtime catalog, and metrics compatibility contract."""
+        trainjob_crds = list(
+            yaml.safe_load_all(
+                Path("src/templates/trainer-crds_trainjob_manifests.yaml").read_text()
+            )
+        )
+        assert any(
+            crd["spec"]["names"]["kind"] == "OptimizationJob" for crd in trainjob_crds if crd
+        )
+
+        runtimes = [yaml.safe_load(Path(path).read_text()) for path in TRAINING_RUNTIMES_FILES]
+        assert {
+            "deepspeed-distributed",
+            "jax-distributed",
+            "mlx-distributed",
+            "torch-distributed",
+            "torchtune-llama3.2-1b",
+            "torchtune-llama3.2-3b",
+            "torchtune-qwen2.5-1.5b",
+            "xgboost-distributed",
+        } == {runtime["metadata"]["name"] for runtime in runtimes}
+
+        config_maps = list(
+            yaml.safe_load_all(
+                Template(
+                    Path("src/templates/trainer-configmap_manifests.yaml.j2").read_text()
+                ).render(app_name="trainer", namespace="kubeflow", metrics_port=8080)
+            )
+        )
+        config = yaml.safe_load(config_maps[0]["data"]["controller_manager_config.yaml"])
+        assert config["metrics"] == {"bindAddress": ":8080", "secureServing": False}
+        assert config["certManagement"] == {
+            "enable": True,
+            "serviceName": "trainer-controller-manager",
+            "secretName": "trainer-webhook-cert",
+        }
+        assert config["statusServer"]["port"] == 10443
+
+    @pytest.mark.parametrize("app_name", ["kubeflow-trainer", "custom-trainer"])
+    def test_sdk_public_configmap_is_readable_for_any_app_name(self, app_name):
+        context = {"app_name": app_name, "namespace": "kubeflow", "metrics_port": 8080}
+
+        def render(filename):
+            return list(
+                yaml.safe_load_all(
+                    Template(Path(f"src/templates/{filename}").read_text()).render(**context)
+                )
+            )
+
+        configmaps = render("trainer-configmap_manifests.yaml.j2")
+        public = next(
+            item for item in configmaps if item["metadata"]["name"] == "kubeflow-trainer-public"
+        )
+        assert public["metadata"]["namespace"] == context["namespace"]
+        assert public["data"]["kubeflow_trainer_version"] == "v2.4.0"
+
+        roles = render("trainer-roles_manifests.yaml.j2")
+        role = next(item for item in roles if item["metadata"]["name"] == f"{app_name}-public")
+        assert any(
+            rule["resources"] == ["configmaps"]
+            and "kubeflow-trainer-public" in rule["resourceNames"]
+            and "get" in rule["verbs"]
+            for rule in role["rules"]
+        )
+        bindings = render("trainer-role_bindings_manifests.yaml.j2")
+        binding = next(
+            item for item in bindings if item["metadata"]["name"] == f"{app_name}-public"
+        )
+        assert binding["roleRef"]["name"] == role["metadata"]["name"]
+        assert binding["subjects"][0]["name"] == "system:authenticated"
+
+    def test_controller_selectors_remain_upgrade_compatible(self):
+        component = "jobset"
+        control_plane = "kubeflow-trainer"
+        context = {
+            "app_name": "trainer",
+            "namespace": "kubeflow",
+            "webhook_port": 443,
+            "webhook_target_port": 9443,
+        }
+        deployment = yaml.safe_load(
+            Template(
+                Path(f"src/templates/{component}-deployment_manifests.yaml.j2").read_text()
+            ).render(**context)
+        )
+        selector = deployment["spec"]["selector"]["matchLabels"]
+        assert selector == {
+            "app.kubernetes.io/name": f"trainer-{component}",
+            "control-plane": control_plane,
+        }
+        pod_labels = deployment["spec"]["template"]["metadata"]["labels"]
+        assert selector.items() <= pod_labels.items()
+        assert "app.kubernetes.io/managed-by" not in pod_labels
+
+        services = yaml.safe_load_all(
+            Template(
+                Path(f"src/templates/{component}-service_manifests.yaml.j2").read_text()
+            ).render(**context)
+        )
+        for service in services:
+            service_selector = service["spec"]["selector"]
+            assert "app.kubernetes.io/managed-by" not in service_selector
+            assert service_selector.items() <= pod_labels.items()
+
     @patch("charm.KubeflowTrainerOperatorCharm.k8s_resource_handler")
     @patch("charm.KubeflowTrainerOperatorCharm.crd_resource_handler")
     @patch("charm.KubeflowTrainerOperatorCharm.trainjob_resource_handler")
@@ -81,9 +192,143 @@ class TestCharm:
     ):
         """Test no relation scenario."""
         harness.set_leader(True)
+        ____.lightkube_client.get.side_effect = _FakeApiError(404)
 
         harness.begin_with_initial_hooks()
         assert harness.charm.model.unit.status == ActiveStatus("")
+
+    def test_legacy_binding_migration(self, harness: Harness):
+        harness.begin()
+        name = f"{harness.charm.app.name}-cluster-runtimes-view"
+        binding = ClusterRoleBinding(
+            metadata=ObjectMeta(name=name),
+            roleRef=RoleRef(
+                apiGroup="rbac.authorization.k8s.io",
+                kind="ClusterRole",
+                name=f"{harness.charm.app.name}-view",
+            ),
+            subjects=[
+                Subject(
+                    apiGroup="rbac.authorization.k8s.io",
+                    kind="Group",
+                    name="system:serviceaccounts",
+                )
+            ],
+        )
+        handler = MagicMock()
+        handler.lightkube_client.get.return_value = binding
+        with patch.object(KubeflowTrainerOperatorCharm, "k8s_resource_handler", handler):
+            harness.charm._remove_legacy_runtime_binding()
+            handler.lightkube_client.delete.assert_called_once_with(ClusterRoleBinding, name=name)
+
+            binding.subjects[0].name = "another-group"
+            with pytest.raises(ErrorWithStatus) as error:
+                harness.charm._remove_legacy_runtime_binding()
+            assert isinstance(error.value.status, BlockedStatus)
+            binding.subjects[0].name = "system:serviceaccounts"
+            binding.roleRef.name = "another-role"
+            with pytest.raises(ErrorWithStatus) as error:
+                harness.charm._remove_legacy_runtime_binding()
+            assert isinstance(error.value.status, BlockedStatus)
+            handler.lightkube_client.delete.assert_called_once()
+
+        manifests = list(
+            yaml.safe_load_all(
+                Template(
+                    Path("src/templates/trainer-role_bindings_manifests.yaml.j2").read_text()
+                ).render(app_name=harness.charm.app.name, namespace=harness.charm.model.name)
+            )
+        )
+        bindings = {manifest["metadata"]["name"]: manifest for manifest in manifests}
+        assert name not in bindings
+        narrow = bindings[f"{harness.charm.app.name}-view-cluster-runtimes"]
+        assert narrow["roleRef"]["name"] == f"{harness.charm.app.name}-view-cluster-runtimes"
+        assert narrow["subjects"][0]["name"] == "system:authenticated"
+        roles = yaml.safe_load_all(
+            Template(Path("src/templates/trainer-roles_manifests.yaml.j2").read_text()).render(
+                app_name=harness.charm.app.name, namespace=harness.charm.model.name
+            )
+        )
+        narrow_role = next(
+            role for role in roles if role["metadata"]["name"] == narrow["roleRef"]["name"]
+        )
+        assert narrow_role["rules"] == [
+            {
+                "apiGroups": ["trainer.kubeflow.org"],
+                "resources": ["clustertrainingruntimes"],
+                "verbs": ["get", "list", "watch"],
+            }
+        ]
+
+    @pytest.mark.parametrize("operation", ["get", "delete"])
+    def test_legacy_binding_cleanup_not_found_and_retry(self, harness: Harness, operation):
+        harness.begin()
+        name = f"{harness.charm.app.name}-cluster-runtimes-view"
+        handler = MagicMock()
+        handler.lightkube_client.get.return_value = ClusterRoleBinding(
+            metadata=ObjectMeta(name=name),
+            roleRef=RoleRef(
+                apiGroup="rbac.authorization.k8s.io",
+                kind="ClusterRole",
+                name=f"{harness.charm.app.name}-view",
+            ),
+            subjects=[
+                Subject(
+                    apiGroup="rbac.authorization.k8s.io",
+                    kind="Group",
+                    name="system:serviceaccounts",
+                )
+            ],
+        )
+        method = getattr(handler.lightkube_client, operation)
+        with patch.object(KubeflowTrainerOperatorCharm, "k8s_resource_handler", handler):
+            method.side_effect = _FakeApiError(404)
+            harness.charm._remove_legacy_runtime_binding()
+            method.side_effect = _FakeApiError(403, "forbidden")
+            with pytest.raises(ErrorWithStatus) as error:
+                harness.charm._remove_legacy_runtime_binding()
+            assert isinstance(error.value.status, WaitingStatus)
+            assert "forbidden" in error.value.status.message
+            method.side_effect = None
+            harness.charm._remove_legacy_runtime_binding()
+            assert handler.lightkube_client.delete.call_args == call(ClusterRoleBinding, name=name)
+
+    @pytest.mark.parametrize(
+        ("leader", "apply_fails"), [(False, False), (True, False), (True, True)]
+    )
+    def test_legacy_binding_cleanup_requires_leader_and_successful_apply(
+        self, harness: Harness, leader: bool, apply_fails: bool
+    ):
+        harness.set_leader(leader)
+        harness.begin()
+        handler = MagicMock()
+        handler.lightkube_client.get.side_effect = _FakeApiError(404)
+        if apply_fails:
+            handler.apply.side_effect = _FakeApiError(403, "forbidden")
+        with patch.multiple(
+            KubeflowTrainerOperatorCharm,
+            k8s_resource_handler=handler,
+            crd_resource_handler=MagicMock(),
+            trainjob_resource_handler=MagicMock(),
+            training_runtimes_resource_handler=MagicMock(),
+        ):
+            if apply_fails:
+                with pytest.raises(GenericCharmRuntimeError):
+                    harness.charm._apply_k8s_resources()
+            else:
+                harness.charm._apply_k8s_resources()
+            if leader and not apply_fails:
+                handler.assert_has_calls(
+                    [
+                        call.apply(),
+                        call.lightkube_client.get(
+                            ClusterRoleBinding,
+                            name=f"{harness.charm.app.name}-cluster-runtimes-view",
+                        ),
+                    ]
+                )
+            else:
+                handler.lightkube_client.get.assert_not_called()
 
     @patch("charm.KubeflowTrainerOperatorCharm.k8s_resource_handler")
     @patch("charm.KubeflowTrainerOperatorCharm.crd_resource_handler")
@@ -334,6 +579,10 @@ class TestCharm:
             # Call reconcile
             harness.charm._reconcile_policy_resource_manager()
 
+        assert {policy.metadata.name for policy in harness.charm._allow_all_policies} == {
+            f"{harness.charm.app.name}-manager-allow-all",
+            f"{harness.charm.app.name}-jobset-allow-all",
+        }
         # Verify reconcile was called with the correct policies
         policy_resource_manager_cls.return_value.reconcile.assert_called_once_with(
             policies=[],

@@ -1,12 +1,13 @@
+# Source https://github.com/kubernetes-sigs/jobset/releases/download/v0.13.0/manifests.yaml
 apiVersion: v1
 kind: ServiceAccount
 metadata:
   labels:
     app.kubernetes.io/component: rbac
     app.kubernetes.io/created-by: jobset
-    app.kubernetes.io/instance: controller-manager
+    app.kubernetes.io/instance: {{ app_name }}-jobset
     app.kubernetes.io/managed-by: kustomize
-    app.kubernetes.io/name: serviceaccount
+    app.kubernetes.io/name: {{ app_name }}-jobset
     app.kubernetes.io/part-of: jobset
   name: {{ app_name }}-jobset-controller-manager
   namespace: {{ namespace }}
@@ -17,9 +18,9 @@ metadata:
   labels:
     app.kubernetes.io/component: rbac
     app.kubernetes.io/created-by: jobset
-    app.kubernetes.io/instance: leader-election-role
+    app.kubernetes.io/instance: {{ app_name }}-jobset
     app.kubernetes.io/managed-by: kustomize
-    app.kubernetes.io/name: role
+    app.kubernetes.io/name: {{ app_name }}-jobset
     app.kubernetes.io/part-of: jobset
   name: {{ app_name }}-jobset-leader-election-role
   namespace: {{ namespace }}
@@ -50,6 +51,7 @@ rules:
   - delete
 - apiGroups:
   - ""
+  - events.k8s.io
   resources:
   - events
   verbs:
@@ -59,17 +61,11 @@ rules:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
+  labels:
+    app.kubernetes.io/instance: {{ app_name }}-jobset
+    app.kubernetes.io/name: {{ app_name }}-jobset
   name: {{ app_name }}-jobset-manager-role
 rules:
-- apiGroups:
-  - ""
-  resources:
-  - events
-  verbs:
-  - create
-  - patch
-  - update
-  - watch
 - apiGroups:
   - ""
   resources:
@@ -81,7 +77,26 @@ rules:
 - apiGroups:
   - ""
   resources:
+  - persistentvolumeclaims
+  verbs:
+  - create
+  - get
+  - list
+  - watch
+- apiGroups:
+  - ""
+  resources:
   - pods
+  verbs:
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
+- apiGroups:
+  - ""
+  resources:
   - services
   verbs:
   - create
@@ -93,11 +108,12 @@ rules:
   - watch
 - apiGroups:
   - ""
+  - events.k8s.io
   resources:
-  - secrets
+  - events
   verbs:
-  - get
-  - list
+  - create
+  - patch
   - update
   - watch
 - apiGroups:
@@ -156,15 +172,28 @@ rules:
   - get
   - patch
   - update
+- apiGroups:
+  - scheduling.k8s.io
+  resources:
+  - podgroups
+  - workloads
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - patch
+  - update
+  - watch
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
   labels:
     app.kubernetes.io/created-by: jobset
-    app.kubernetes.io/instance: metrics-reader
+    app.kubernetes.io/instance: {{ app_name }}-jobset
     app.kubernetes.io/managed-by: kustomize
-    app.kubernetes.io/name: clusterrole
+    app.kubernetes.io/name: {{ app_name }}-jobset
     app.kubernetes.io/part-of: jobset
   name: {{ app_name }}-jobset-metrics-reader
 rules:
@@ -178,9 +207,9 @@ kind: ClusterRole
 metadata:
   labels:
     app.kubernetes.io/created-by: jobset
-    app.kubernetes.io/instance: proxy-role
+    app.kubernetes.io/instance: {{ app_name }}-jobset
     app.kubernetes.io/managed-by: kustomize
-    app.kubernetes.io/name: clusterrole
+    app.kubernetes.io/name: {{ app_name }}-jobset
     app.kubernetes.io/part-of: jobset
   name: {{ app_name }}-jobset-proxy-role
 rules:
@@ -203,9 +232,9 @@ metadata:
   labels:
     app.kubernetes.io/component: rbac
     app.kubernetes.io/created-by: jobset
-    app.kubernetes.io/instance: leader-election-rolebinding
+    app.kubernetes.io/instance: {{ app_name }}-jobset
     app.kubernetes.io/managed-by: kustomize
-    app.kubernetes.io/name: rolebinding
+    app.kubernetes.io/name: {{ app_name }}-jobset
     app.kubernetes.io/part-of: jobset
   name: {{ app_name }}-jobset-leader-election-rolebinding
   namespace: {{ namespace }}
@@ -219,14 +248,56 @@ subjects:
   namespace: {{ namespace }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ app_name }}-jobset-manager-secrets-role
+  labels:
+    app.kubernetes.io/component: rbac
+    app.kubernetes.io/created-by: jobset
+    app.kubernetes.io/instance: {{ app_name }}-jobset
+    app.kubernetes.io/name: {{ app_name }}-jobset
+    app.kubernetes.io/part-of: jobset
+  namespace: {{ namespace }}
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - secrets
+  verbs:
+  - get
+  - list
+  - update
+  - watch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ app_name }}-jobset-manager-secrets-rolebinding
+  labels:
+    app.kubernetes.io/component: rbac
+    app.kubernetes.io/created-by: jobset
+    app.kubernetes.io/instance: {{ app_name }}-jobset
+    app.kubernetes.io/name: {{ app_name }}-jobset
+    app.kubernetes.io/part-of: jobset
+  namespace: {{ namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ app_name }}-jobset-manager-secrets-role
+subjects:
+- kind: ServiceAccount
+  name: {{ app_name }}-jobset-controller-manager
+  namespace: {{ namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
   labels:
     app.kubernetes.io/component: rbac
     app.kubernetes.io/created-by: jobset
-    app.kubernetes.io/instance: manager-rolebinding
+    app.kubernetes.io/instance: {{ app_name }}-jobset
     app.kubernetes.io/managed-by: kustomize
-    app.kubernetes.io/name: clusterrolebinding
+    app.kubernetes.io/name: {{ app_name }}-jobset
     app.kubernetes.io/part-of: jobset
   name: {{ app_name }}-jobset-manager-rolebinding
 roleRef:
@@ -241,6 +312,9 @@ subjects:
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
+  labels:
+    app.kubernetes.io/instance: {{ app_name }}-jobset
+    app.kubernetes.io/name: {{ app_name }}-jobset
   name: {{ app_name }}-jobset-metrics-reader-rolebinding
 roleRef:
   apiGroup: rbac.authorization.k8s.io
@@ -256,9 +330,9 @@ kind: ClusterRoleBinding
 metadata:
   labels:
     app.kubernetes.io/created-by: jobset
-    app.kubernetes.io/instance: proxy-rolebinding
+    app.kubernetes.io/instance: {{ app_name }}-jobset
     app.kubernetes.io/managed-by: kustomize
-    app.kubernetes.io/name: clusterrolebinding
+    app.kubernetes.io/name: {{ app_name }}-jobset
     app.kubernetes.io/part-of: jobset
   name: {{ app_name }}-jobset-proxy-rolebinding
 roleRef:

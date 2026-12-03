@@ -1,3 +1,5 @@
+# Source https://github.com/kubeflow/trainer/blob/v2.4.0/manifests/base/manager/controller_manager_config.yaml
+{# Charm compatibility adaptation: preserve unauthenticated HTTP metrics on :8080. #}
 apiVersion: v1
 data:
   controller_manager_config.yaml: |
@@ -38,13 +40,27 @@ data:
     # Certificate management configuration
     certManagement:
       enable: true
-      webhookServiceName: {{ app_name }}-controller-manager
-      webhookSecretName: {{ app_name }}-webhook-cert
+      serviceName: {{ app_name }}-controller-manager
+      secretName: {{ app_name }}-webhook-cert
 
     # Client connection configuration
     clientConnection:
       qps: 50
       burst: 100
+
+    statusServer:
+      port: 10443
+      qps: 5
+      burst: 10
 kind: ConfigMap
 metadata:
   name: {{ app_name }}-config
+  namespace: {{ namespace }}
+---
+apiVersion: v1
+data:
+  kubeflow_trainer_version: v2.4.0
+kind: ConfigMap
+metadata:
+  name: kubeflow-trainer-public
+  namespace: {{ namespace }}

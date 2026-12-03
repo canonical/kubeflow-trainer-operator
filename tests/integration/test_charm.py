@@ -19,6 +19,7 @@ from charmed_kubeflow_chisme.testing import (
     generate_container_securitycontext_map,
     get_alert_rules,
     get_pod_names,
+    integrate_with_service_mesh,
 )
 from jinja2 import Template
 from lightkube import Client
@@ -32,27 +33,22 @@ logger = logging.getLogger(__name__)
 
 METADATA = yaml.safe_load(Path("./metadata.yaml").read_text())
 JOBSET_DEPLOYMENT_FILE = Path("./src/templates/jobset-deployment_manifests.yaml.j2").read_text()
-LWS_DEPLOYMENT_FILE = Path("./src/templates/lws-deployment_manifests.yaml.j2").read_text()
 TRAINER_DEPLOYMENT_FILE = Path("./src/templates/trainer-deployment_manifests.yaml.j2").read_text()
 APP_NAME = METADATA["name"]
 CHARM_LOCATION = None
-APP_PREVIOUS_CHANNEL = "2.0/stable"
+APP_PREVIOUS_CHANNEL = "2.1/stable"
 METRICS_PATH = "/metrics"
 METRICS_PORT = 8080
 TRAINER_CRD_TRAINJOB_RESOURCE_FILE = "src/templates/trainer-crds_trainjob_manifests.yaml"
 TRAINER_CRD_RUNTIMES_RESOURCE_FILE = "src/templates/trainer-crds_runtimes_manifests.yaml"
+CRD_RESOURCE_FILES = [
+    TRAINER_CRD_RUNTIMES_RESOURCE_FILE,
+    TRAINER_CRD_TRAINJOB_RESOURCE_FILE,
+    "src/templates/jobset-crds_manifests.yaml.j2",
+]
 WEBHOOK_TARGET_PORT = "9443"
 JOBSET_DEPLOYMENT_YAML = yaml.safe_load(
     Template(JOBSET_DEPLOYMENT_FILE).render(
-        **{
-            "app_name": APP_NAME,
-            "metrics_port": METRICS_PORT,
-            "webhook_target_port": WEBHOOK_TARGET_PORT,
-        }
-    )
-)
-LWS_DEPLOYMENT_YAML = yaml.safe_load(
-    Template(LWS_DEPLOYMENT_FILE).render(
         **{
             "app_name": APP_NAME,
             "metrics_port": METRICS_PORT,
@@ -87,9 +83,10 @@ def lightkube_client() -> Client:
     return client
 
 
+@pytest.mark.skip_if_deployed
 @pytest.mark.abort_on_fail
 async def test_build_and_deploy(ops_test: OpsTest, request: pytest.FixtureRequest):
-    """Build the charm and deploy it with trust=True.
+    """Build and deploy the charm with Istio ambient and trust=True.
 
     Assert on the unit status.
     """
@@ -111,10 +108,28 @@ async def test_build_and_deploy(ops_test: OpsTest, request: pytest.FixtureReques
     # Deploy grafana-agent for COS integration tests
     await deploy_and_assert_grafana_agent(ops_test.model, APP_NAME, metrics=True)
 
+    # TODO: Replace this CLI workaround when migrating to Jubilant; python-libjuju used by
+    # pytest-operator does not support the Ubuntu 26.04 base used by these Istio charms.
+    for charm, options in (
+        ("istio-k8s", ("--config", "platform=")),
+        ("istio-ingress-k8s", ()),
+        ("istio-beacon-k8s", ("--config", "model-on-mesh=true")),
+    ):
+        await ops_test.juju(
+            "deploy", charm, "--channel", "1.31/stable", "--trust", *options, check=True
+        )
+        await ops_test.model.wait_for_idle(
+            apps=[charm], status="active", raise_on_error=False, timeout=60 * 15
+        )
+
+    await integrate_with_service_mesh(
+        APP_NAME, ops_test.model, relate_to_ingress_route_endpoint=False
+    )
+    await ops_test.model.wait_for_idle(apps=[APP_NAME], status="active", timeout=60 * 5)
+
     # Wait for the kubeflow-trainer workload Pod to run and the operator to start
     await ensure_kubeflow_trainer_is_running(ops_test)
     await ensure_workload_is_running(ops_test, "jobset")
-    await ensure_workload_is_running(ops_test, "lws")
 
 
 @tenacity.retry(
@@ -155,8 +170,8 @@ async def ensure_kubeflow_trainer_is_running(ops_test: OpsTest) -> None:
     reraise=True,
 )
 async def ensure_workload_is_running(ops_test: OpsTest, workload: str) -> None:
-    """Waits until the LeaderWorkerSet workload Pod's status is Running."""
-    # The LeaderWorkerSet workload Pod gets a random name, the easiest way
+    """Wait until the workload Pod's status is Running."""
+    # The workload Pod gets a random name, the easiest way
     # to wait for it to be ready is using kubectl directly
     await ops_test.run(
         "kubectl",
@@ -335,17 +350,15 @@ def build_pod_container_map(model_name: str, deployment_yaml: dict) -> dict[str,
     return pod_container_map
 
 
-@pytest.mark.parametrize("deployment", ["lws", "jobset"])
 async def test_pod_security_context(
     ops_test: OpsTest,
     lightkube_client: Client,
-    deployment: str,
 ):
     """Test pod security context is correctly set.
 
     Verify that pod spec defines the security context with correct configuration.
     """
-    deployment_pods: list[str] = get_pod_names(ops_test.model_name, f"{APP_NAME}-{deployment}")
+    deployment_pods: list[str] = get_pod_names(ops_test.model_name, f"{APP_NAME}-jobset")
     for pod_name in deployment_pods:
         actual_pod_security_context = lightkube_client.get(
             Pod, pod_name, namespace=ops_test.model_name
@@ -356,8 +369,8 @@ async def test_pod_security_context(
 
 @pytest.mark.parametrize(
     "deployment_yaml",
-    [None, MANAGER_DEPLOYMENT_YAML, LWS_DEPLOYMENT_YAML, JOBSET_DEPLOYMENT_YAML],
-    ids=["charm", "manager", "leaderworkerset", "jobset"],
+    [None, MANAGER_DEPLOYMENT_YAML, JOBSET_DEPLOYMENT_YAML],
+    ids=["charm", "manager", "jobset"],
 )
 async def test_container_security_context(
     ops_test: OpsTest,
@@ -468,15 +481,17 @@ async def test_upgrade(ops_test: OpsTest):
 
     # check that all CRDs are installed and versions are correct
     test_crd_list = []
-    for crd in yaml.safe_load_all(
-        Path("./src/templates/trainer-crds_manifests.yaml.j2").read_text()
-    ):
-        test_crd_list.append(
-            (
-                crd["metadata"]["name"],
-                crd["metadata"]["annotations"]["controller-gen.kubebuilder.io/version"],
-            )
+    for crd_file in CRD_RESOURCE_FILES:
+        rendered = Template(Path(crd_file).read_text()).render(
+            app_name=APP_NAME, namespace=ops_test.model_name
         )
+        for crd in yaml.safe_load_all(rendered):
+            test_crd_list.append(
+                (
+                    crd["metadata"]["name"],
+                    crd["metadata"]["annotations"]["controller-gen.kubebuilder.io/version"],
+                )
+            )
     for crd in crd_list:
         assert (
             (crd.metadata.name, crd.metadata.annotations["controller-gen.kubebuilder.io/version"])

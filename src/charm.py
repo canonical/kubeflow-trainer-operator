@@ -29,10 +29,11 @@ from lightkube import ApiError, Client
 from lightkube.generic_resource import GenericNamespacedResource, load_in_cluster_generic_resources
 from lightkube.models.meta_v1 import ObjectMeta
 from lightkube.resources.apiextensions_v1 import CustomResourceDefinition
+from lightkube.resources.rbac_authorization_v1 import ClusterRoleBinding
 from lightkube_extensions.types import AuthorizationPolicy
 from ops import main
 from ops.charm import CharmBase
-from ops.model import ActiveStatus, MaintenanceStatus, WaitingStatus
+from ops.model import ActiveStatus, BlockedStatus, MaintenanceStatus, WaitingStatus
 
 K8S_RESOURCE_FILES = [
     "src/templates/trainer-configmap_manifests.yaml.j2",
@@ -42,6 +43,7 @@ K8S_RESOURCE_FILES = [
     "src/templates/trainer-secret_manifests.yaml.j2",
     "src/templates/trainer-deployment_manifests.yaml.j2",
     "src/templates/trainer-validatingwebhookconfiguration_manifests.yaml.j2",
+    "src/templates/trainer-mutatingwebhookconfiguration_manifests.yaml.j2",
     "src/templates/trainer-service_manifests.yaml.j2",
     "src/templates/jobset-rbac_manifests.yaml.j2",
     "src/templates/jobset-secret_manifests.yaml.j2",
@@ -50,14 +52,6 @@ K8S_RESOURCE_FILES = [
     "src/templates/jobset-validatingwebhookconfiguration_manifests.yaml.j2",
     "src/templates/jobset-mutatingwebhookconfiguration_manifests.yaml.j2",
     "src/templates/jobset-service_manifests.yaml.j2",
-    "src/templates/lws-rbac_manifests.yaml.j2",
-    "src/templates/lws-secret_manifests.yaml.j2",
-    "src/templates/lws-configmap_manifests.yaml.j2",
-    "src/templates/lws-deployment_manifests.yaml.j2",
-    "src/templates/lws-validatingwebhookconfiguration_manifests.yaml.j2",
-    "src/templates/lws-mutatingwebhookconfiguration_manifests.yaml.j2",
-    "src/templates/lws-service_manifests.yaml.j2",
-    "src/templates/lws-serviceaccount_manifests.yaml.j2",
 ]
 CRD_RUNTIMES_RESOURCE_FILES = [
     "src/templates/trainer-crds_runtimes_manifests.yaml",
@@ -65,17 +59,18 @@ CRD_RUNTIMES_RESOURCE_FILES = [
 CRD_JOBSET_RESOURCE_FILES = [
     "src/templates/jobset-crds_manifests.yaml.j2",
 ]
-CRD_LWS_RESOURCE_FILES = [
-    "src/templates/lws-crds_manifests.yaml.j2",
-]
 CRD_TRAINJOB_RESOURCE_FILES = [
     "src/templates/trainer-crds_trainjob_manifests.yaml",
 ]
 TRAINING_RUNTIMES_FILES = [
     "src/training_runtimes/deepspeed_distributed.yaml",
+    "src/training_runtimes/jax_distributed.yaml",
     "src/training_runtimes/mlx_distributed.yaml",
-    "src/training_runtimes/mpi_distributed.yaml",
     "src/training_runtimes/torch_distributed.yaml",
+    "src/training_runtimes/torchtune_llama3_2_1b.yaml",
+    "src/training_runtimes/torchtune_llama3_2_3b.yaml",
+    "src/training_runtimes/torchtune_qwen2_5_1_5b.yaml",
+    "src/training_runtimes/xgboost_distributed.yaml",
 ]
 METRICS_PATH = "/metrics"
 METRICS_PORT = "8080"
@@ -103,7 +98,6 @@ class KubeflowTrainerOperatorCharm(CharmBase):
         self.logger = logging.getLogger(__name__)
         self._kf_trainer_image = self.config["kubeflow-trainer-image"]
         self._jobset_image = self.config["jobset-image"]
-        self._lws_image = self.config["lws-image"]
         self._name = self.model.app.name
         self._namespace = self.model.name
         self._lightkube_field_manager = "lightkube"
@@ -112,7 +106,6 @@ class KubeflowTrainerOperatorCharm(CharmBase):
             "app_name": self._name,
             "kubeflow_trainer_image": self._kf_trainer_image,
             "jobset_image": self._jobset_image,
-            "lws_image": self._lws_image,
             "metrics_port": METRICS_PORT,
             "webhook_port": WEBHOOK_PORT,
             "webhook_target_port": WEBHOOK_TARGET_PORT,
@@ -208,9 +201,7 @@ class KubeflowTrainerOperatorCharm(CharmBase):
         if not self._crd_resource_handler:
             self._crd_resource_handler = KubernetesResourceHandler(
                 field_manager=self._lightkube_field_manager,
-                template_files=CRD_RUNTIMES_RESOURCE_FILES
-                + CRD_JOBSET_RESOURCE_FILES
-                + CRD_LWS_RESOURCE_FILES,
+                template_files=CRD_RUNTIMES_RESOURCE_FILES + CRD_JOBSET_RESOURCE_FILES,
                 context=self._context,
                 logger=self.logger,
             )
@@ -295,11 +286,10 @@ class KubeflowTrainerOperatorCharm(CharmBase):
             namespace: namespace of the app to allow traffic to
 
         Returns:
-            List of three AuthorizationPolicy resources, one for each deployment
-            (controller-manager, lws, jobset) since they all have WebhookConfiguration.
+            AuthorizationPolicy resources for the Trainer and JobSet webhooks.
         """
         policies = []
-        for component in ["manager", "lws", "jobset"]:
+        for component in ["manager", "jobset"]:
             policy = AuthorizationPolicy(
                 metadata=ObjectMeta(
                     name=f"{app_name}-{component}-allow-all",
@@ -354,6 +344,8 @@ class KubeflowTrainerOperatorCharm(CharmBase):
             raise GenericCharmRuntimeError(
                 f"K8s resources creation failed: {error.status.message}",
             )
+        if self.unit.is_leader():
+            self._remove_legacy_runtime_binding()
         try:
             self.training_runtimes_resource_handler.apply()
         except ApiError as error:
@@ -381,6 +373,40 @@ class KubeflowTrainerOperatorCharm(CharmBase):
                 )
 
         self.model.unit.status = MaintenanceStatus("K8S resources created")
+
+    def _remove_legacy_runtime_binding(self) -> None:
+        """Remove the legacy cluster-wide grant after applying its narrow replacement."""
+        name = f"{self._name}-cluster-runtimes-view"
+        client = self.k8s_resource_handler.lightkube_client
+        try:
+            binding = client.get(ClusterRoleBinding, name=name)
+            role = binding.roleRef
+            subjects = binding.subjects or []
+            if not (
+                binding.metadata.name == name
+                and role.apiGroup == "rbac.authorization.k8s.io"
+                and role.kind == "ClusterRole"
+                and role.name == f"{self._name}-view"
+                and len(subjects) == 1
+                and subjects[0].apiGroup == "rbac.authorization.k8s.io"
+                and subjects[0].kind == "Group"
+                and subjects[0].name == "system:serviceaccounts"
+                and not subjects[0].namespace
+            ):
+                message = (
+                    f"Cannot remove conflicting ClusterRoleBinding {name}; inspect it manually"
+                )
+                self.logger.error(message)
+                raise ErrorWithStatus(message, BlockedStatus)
+            client.delete(ClusterRoleBinding, name=name)
+            self.logger.info("Removed legacy ClusterRoleBinding %s", name)
+        except ApiError as error:
+            if error.status.code != 404:
+                message = (
+                    f"Failed to remove legacy ClusterRoleBinding {name}: {error.status.message}"
+                )
+                self.logger.warning(message)
+                raise ErrorWithStatus(message, WaitingStatus) from error
 
     def _on_event(self, _) -> None:
         """Perform all required actions the Charm."""
@@ -468,7 +494,8 @@ def _extract_crds_names(manifest_files: list[str]):
     crds_yaml = yaml.safe_load_all(manifests)
     crds_names = []
     for crd in crds_yaml:
-        crds_names.append(crd.get("metadata").get("name"))
+        if crd:
+            crds_names.append(crd.get("metadata").get("name"))
     return crds_names
 
 
