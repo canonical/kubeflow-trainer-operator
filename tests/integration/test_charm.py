@@ -19,6 +19,7 @@ from charmed_kubeflow_chisme.testing import (
     generate_container_securitycontext_map,
     get_alert_rules,
     get_pod_names,
+    integrate_with_service_mesh,
 )
 from jinja2 import Template
 from lightkube import Client
@@ -93,9 +94,10 @@ def lightkube_client() -> Client:
     return client
 
 
+@pytest.mark.skip_if_deployed
 @pytest.mark.abort_on_fail
 async def test_build_and_deploy(ops_test: OpsTest, request: pytest.FixtureRequest):
-    """Build the charm and deploy it with trust=True.
+    """Build and deploy the charm with Istio ambient and trust=True.
 
     Assert on the unit status.
     """
@@ -116,6 +118,25 @@ async def test_build_and_deploy(ops_test: OpsTest, request: pytest.FixtureReques
 
     # Deploy grafana-agent for COS integration tests
     await deploy_and_assert_grafana_agent(ops_test.model, APP_NAME, metrics=True)
+
+    # TODO: Replace this CLI workaround when migrating to Jubilant; python-libjuju used by
+    # pytest-operator does not support the Ubuntu 26.04 base used by these Istio charms.
+    for charm, options in (
+        ("istio-k8s", ("--config", "platform=")),
+        ("istio-ingress-k8s", ()),
+        ("istio-beacon-k8s", ("--config", "model-on-mesh=true")),
+    ):
+        await ops_test.juju(
+            "deploy", charm, "--channel", "1.31/stable", "--trust", *options, check=True
+        )
+        await ops_test.model.wait_for_idle(
+            apps=[charm], status="active", raise_on_error=False, timeout=60 * 15
+        )
+
+    await integrate_with_service_mesh(
+        APP_NAME, ops_test.model, relate_to_ingress_route_endpoint=False
+    )
+    await ops_test.model.wait_for_idle(apps=[APP_NAME], status="active", timeout=60 * 5)
 
     # Wait for the kubeflow-trainer workload Pod to run and the operator to start
     await ensure_kubeflow_trainer_is_running(ops_test)
