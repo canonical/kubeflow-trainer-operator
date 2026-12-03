@@ -45,6 +45,16 @@ DeepSpeed or MLX runtimes for MPI-based training. Existing `mpi-distributed` run
 automatically deleted on upgrade; after migrating their jobs, remove the old runtime with
 `kubectl delete clustertrainingruntime mpi-distributed`.
 
+The charm no longer installs or manages LeaderWorkerSet (LWS), including its CRD and
+webhooks. Before upgrading, complete workloads that use LWS and manually migrate or remove
+the existing LWS installation. Coordinate any handoff with the owner of the cluster-wide
+LWS CRD and webhooks; deleting the CRD deletes its LeaderWorkerSet resources. Do not remove
+the LWS webhook Service while the CRD conversion or admission webhooks still reference it.
+Resources left behind are not automatically removed by the upgrade.
+
+The upstream [distributed data cache](https://trainer.kubeflow.org/en/latest/user-guides/data-cache.html)
+requires LWS and additional resources that this charm does not provide.
+
 ### Kubeflow SDK version discovery
 
 The charm creates the `kubeflow-trainer-public` ConfigMap in the Juju model namespace.

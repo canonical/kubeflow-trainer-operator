@@ -129,11 +129,9 @@ class TestCharm:
         assert binding["roleRef"]["name"] == role["metadata"]["name"]
         assert binding["subjects"][0]["name"] == "system:authenticated"
 
-    @pytest.mark.parametrize(
-        ("component", "control_plane"),
-        [("jobset", "kubeflow-trainer"), ("lws", "trainer-controller-manager")],
-    )
-    def test_controller_selectors_remain_upgrade_compatible(self, component, control_plane):
+    def test_controller_selectors_remain_upgrade_compatible(self):
+        component = "jobset"
+        control_plane = "kubeflow-trainer"
         context = {
             "app_name": "trainer",
             "namespace": "kubeflow",
@@ -581,6 +579,10 @@ class TestCharm:
             # Call reconcile
             harness.charm._reconcile_policy_resource_manager()
 
+        assert {policy.metadata.name for policy in harness.charm._allow_all_policies} == {
+            f"{harness.charm.app.name}-manager-allow-all",
+            f"{harness.charm.app.name}-jobset-allow-all",
+        }
         # Verify reconcile was called with the correct policies
         policy_resource_manager_cls.return_value.reconcile.assert_called_once_with(
             policies=[],

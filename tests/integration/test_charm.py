@@ -33,7 +33,6 @@ logger = logging.getLogger(__name__)
 
 METADATA = yaml.safe_load(Path("./metadata.yaml").read_text())
 JOBSET_DEPLOYMENT_FILE = Path("./src/templates/jobset-deployment_manifests.yaml.j2").read_text()
-LWS_DEPLOYMENT_FILE = Path("./src/templates/lws-deployment_manifests.yaml.j2").read_text()
 TRAINER_DEPLOYMENT_FILE = Path("./src/templates/trainer-deployment_manifests.yaml.j2").read_text()
 APP_NAME = METADATA["name"]
 CHARM_LOCATION = None
@@ -46,20 +45,10 @@ CRD_RESOURCE_FILES = [
     TRAINER_CRD_RUNTIMES_RESOURCE_FILE,
     TRAINER_CRD_TRAINJOB_RESOURCE_FILE,
     "src/templates/jobset-crds_manifests.yaml.j2",
-    "src/templates/lws-crds_manifests.yaml.j2",
 ]
 WEBHOOK_TARGET_PORT = "9443"
 JOBSET_DEPLOYMENT_YAML = yaml.safe_load(
     Template(JOBSET_DEPLOYMENT_FILE).render(
-        **{
-            "app_name": APP_NAME,
-            "metrics_port": METRICS_PORT,
-            "webhook_target_port": WEBHOOK_TARGET_PORT,
-        }
-    )
-)
-LWS_DEPLOYMENT_YAML = yaml.safe_load(
-    Template(LWS_DEPLOYMENT_FILE).render(
         **{
             "app_name": APP_NAME,
             "metrics_port": METRICS_PORT,
@@ -141,7 +130,6 @@ async def test_build_and_deploy(ops_test: OpsTest, request: pytest.FixtureReques
     # Wait for the kubeflow-trainer workload Pod to run and the operator to start
     await ensure_kubeflow_trainer_is_running(ops_test)
     await ensure_workload_is_running(ops_test, "jobset")
-    await ensure_workload_is_running(ops_test, "lws")
 
 
 @tenacity.retry(
@@ -182,8 +170,8 @@ async def ensure_kubeflow_trainer_is_running(ops_test: OpsTest) -> None:
     reraise=True,
 )
 async def ensure_workload_is_running(ops_test: OpsTest, workload: str) -> None:
-    """Waits until the LeaderWorkerSet workload Pod's status is Running."""
-    # The LeaderWorkerSet workload Pod gets a random name, the easiest way
+    """Wait until the workload Pod's status is Running."""
+    # The workload Pod gets a random name, the easiest way
     # to wait for it to be ready is using kubectl directly
     await ops_test.run(
         "kubectl",
@@ -362,17 +350,15 @@ def build_pod_container_map(model_name: str, deployment_yaml: dict) -> dict[str,
     return pod_container_map
 
 
-@pytest.mark.parametrize("deployment", ["lws", "jobset"])
 async def test_pod_security_context(
     ops_test: OpsTest,
     lightkube_client: Client,
-    deployment: str,
 ):
     """Test pod security context is correctly set.
 
     Verify that pod spec defines the security context with correct configuration.
     """
-    deployment_pods: list[str] = get_pod_names(ops_test.model_name, f"{APP_NAME}-{deployment}")
+    deployment_pods: list[str] = get_pod_names(ops_test.model_name, f"{APP_NAME}-jobset")
     for pod_name in deployment_pods:
         actual_pod_security_context = lightkube_client.get(
             Pod, pod_name, namespace=ops_test.model_name
@@ -383,8 +369,8 @@ async def test_pod_security_context(
 
 @pytest.mark.parametrize(
     "deployment_yaml",
-    [None, MANAGER_DEPLOYMENT_YAML, LWS_DEPLOYMENT_YAML, JOBSET_DEPLOYMENT_YAML],
-    ids=["charm", "manager", "leaderworkerset", "jobset"],
+    [None, MANAGER_DEPLOYMENT_YAML, JOBSET_DEPLOYMENT_YAML],
+    ids=["charm", "manager", "jobset"],
 )
 async def test_container_security_context(
     ops_test: OpsTest,
