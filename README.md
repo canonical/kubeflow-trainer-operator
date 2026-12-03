@@ -45,6 +45,14 @@ DeepSpeed or MLX runtimes for MPI-based training. Existing `mpi-distributed` run
 automatically deleted on upgrade; after migrating their jobs, remove the old runtime with
 `kubectl delete clustertrainingruntime mpi-distributed`.
 
+### Kubeflow SDK version discovery
+
+The charm creates the `kubeflow-trainer-public` ConfigMap in the Juju model namespace.
+The Kubeflow SDK looks for it in `kubeflow-system` by default. If the model namespace
+differs, set `KUBEFLOW_SYSTEM_NAMESPACE` in the SDK process to the model namespace.
+The reported version is the bundled Trainer manifest version; it does not detect a
+custom controller image. Only one Trainer application per model namespace is supported.
+
 [1]: https://www.kubeflow.org/docs/components/trainer/
 [2]: https://github.com/kubeflow/manifests/tree/master/applications/trainer
 [3]: https://github.com/canonical/bundle-kubeflow

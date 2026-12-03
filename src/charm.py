@@ -29,10 +29,11 @@ from lightkube import ApiError, Client
 from lightkube.generic_resource import GenericNamespacedResource, load_in_cluster_generic_resources
 from lightkube.models.meta_v1 import ObjectMeta
 from lightkube.resources.apiextensions_v1 import CustomResourceDefinition
+from lightkube.resources.rbac_authorization_v1 import ClusterRoleBinding
 from lightkube_extensions.types import AuthorizationPolicy
 from ops import main
 from ops.charm import CharmBase
-from ops.model import ActiveStatus, MaintenanceStatus, WaitingStatus
+from ops.model import ActiveStatus, BlockedStatus, MaintenanceStatus, WaitingStatus
 
 K8S_RESOURCE_FILES = [
     "src/templates/trainer-configmap_manifests.yaml.j2",
@@ -359,6 +360,8 @@ class KubeflowTrainerOperatorCharm(CharmBase):
             raise GenericCharmRuntimeError(
                 f"K8s resources creation failed: {error.status.message}",
             )
+        if self.unit.is_leader():
+            self._remove_legacy_runtime_binding()
         try:
             self.training_runtimes_resource_handler.apply()
         except ApiError as error:
@@ -386,6 +389,40 @@ class KubeflowTrainerOperatorCharm(CharmBase):
                 )
 
         self.model.unit.status = MaintenanceStatus("K8S resources created")
+
+    def _remove_legacy_runtime_binding(self) -> None:
+        """Remove the legacy cluster-wide grant after applying its narrow replacement."""
+        name = f"{self._name}-cluster-runtimes-view"
+        client = self.k8s_resource_handler.lightkube_client
+        try:
+            binding = client.get(ClusterRoleBinding, name=name)
+            role = binding.roleRef
+            subjects = binding.subjects or []
+            if not (
+                binding.metadata.name == name
+                and role.apiGroup == "rbac.authorization.k8s.io"
+                and role.kind == "ClusterRole"
+                and role.name == f"{self._name}-view"
+                and len(subjects) == 1
+                and subjects[0].apiGroup == "rbac.authorization.k8s.io"
+                and subjects[0].kind == "Group"
+                and subjects[0].name == "system:serviceaccounts"
+                and not subjects[0].namespace
+            ):
+                message = (
+                    f"Cannot remove conflicting ClusterRoleBinding {name}; inspect it manually"
+                )
+                self.logger.error(message)
+                raise ErrorWithStatus(message, BlockedStatus)
+            client.delete(ClusterRoleBinding, name=name)
+            self.logger.info("Removed legacy ClusterRoleBinding %s", name)
+        except ApiError as error:
+            if error.status.code != 404:
+                message = (
+                    f"Failed to remove legacy ClusterRoleBinding {name}: {error.status.message}"
+                )
+                self.logger.warning(message)
+                raise ErrorWithStatus(message, WaitingStatus) from error
 
     def _on_event(self, _) -> None:
         """Perform all required actions the Charm."""
