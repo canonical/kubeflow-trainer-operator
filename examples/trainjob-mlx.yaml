@@ -7,3 +7,6 @@ spec:
     name: mlx-distributed
   trainer:
     numNodes: 2
+    # Overrides only the launcher's command; the rock's default entrypoint never exits, so `test_create_training_jobs` fails.
+    # Reads package metadata instead of importing mlx.core, whose CUDA build needs an NVIDIA driver.
+    command: ["mpirun", "--hostfile", "/etc/mpi/hostfile", "python", "-c", "from importlib.metadata import version; print(version('mlx'))"]
