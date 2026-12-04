@@ -27,10 +27,12 @@ spec:
                 metadata:
                   labels:
                     sidecar.istio.io/inject: 'false'
+                    # Opt out of Istio ambient mesh to enable pod-to-pod communication for distributed training.
+                    istio.io/dataplane-mode: none
                 spec:
                   containers:
                     - name: node
-                      image: ghcr.io/kubeflow/trainer/mlx-runtime
+                      image: docker.io/charmedkubeflow/mlx-runtime:2.1.0-cuda12.8.1-devel-2a2b2e4-20261202083103
                       securityContext:
                         runAsUser: 1000
         - name: node
@@ -45,7 +47,7 @@ spec:
                 spec:
                   containers:
                     - name: node
-                      image: ghcr.io/kubeflow/trainer/mlx-runtime
+                      image: docker.io/charmedkubeflow/mlx-runtime:2.1.0-cuda12.8.1-devel-2a2b2e4-20261202083103
                       securityContext:
                         runAsUser: 1000
                       command:
