@@ -5,12 +5,12 @@ options:
       Container image to be used by the Kubeflow Trainer workload.
     type: string
   jobset-image:
-    default: docker.io/charmedkubeflow/jobset:0.10.1-5c8ae13-20260901041638
+    default: docker.io/charmedkubeflow/jobset:0.13.0-0c4c894-20261203084411
     description: |
       Container image to be used by the JobSet workload.
     type: string
   lws-image:
-    default: charmedkubeflow/lws:0.7.0-363849d-20260917083947
+    default: docker.io/charmedkubeflow/leaderworkerset:0.8.0-82d121a-20261202082302
     description: |
       Container image to be used by the Leader Worker Set workload.
     type: string
