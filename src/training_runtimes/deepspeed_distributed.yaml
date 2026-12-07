@@ -75,6 +75,7 @@ spec:
               template:
                 metadata:
                   labels:
+                    # Opt out of Istio ambient mesh to enable pod-to-pod communication for distributed training.
                     istio.io/dataplane-mode: none
                 spec:
                   securityContext:
