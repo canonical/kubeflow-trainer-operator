@@ -6,8 +6,7 @@ options:
       Container image to be used by the Kubeflow Trainer workload.
     type: string
   jobset-image:
-    # TODO: switch back to the Canonical rock when available
-    default: registry.k8s.io/jobset/jobset:v0.13.0
+    default: docker.io/charmedkubeflow/jobset:0.13.0-0c4c894-20261203084411
     description: |
       Container image to be used by the JobSet workload.
     type: string
