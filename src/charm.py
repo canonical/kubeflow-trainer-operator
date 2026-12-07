@@ -64,13 +64,8 @@ CRD_TRAINJOB_RESOURCE_FILES = [
 ]
 TRAINING_RUNTIMES_FILES = [
     "src/training_runtimes/deepspeed_distributed.yaml",
-    "src/training_runtimes/jax_distributed.yaml",
     "src/training_runtimes/mlx_distributed.yaml",
     "src/training_runtimes/torch_distributed.yaml",
-    "src/training_runtimes/torchtune_llama3_2_1b.yaml",
-    "src/training_runtimes/torchtune_llama3_2_3b.yaml",
-    "src/training_runtimes/torchtune_qwen2_5_1_5b.yaml",
-    "src/training_runtimes/xgboost_distributed.yaml",
 ]
 METRICS_PATH = "/metrics"
 METRICS_PORT = "8080"

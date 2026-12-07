@@ -57,8 +57,8 @@ def harness() -> Harness:
 class TestCharm:
     """Test class for KubeflowTrainerOperatorCharm."""
 
-    def test_v24_manifests_include_optimization_and_full_runtime_catalog(self):
-        """Check the v2.4 CRD, runtime catalog, and metrics compatibility contract."""
+    def test_v24_manifests_include_optimization_and_bundled_runtimes(self):
+        """Check the v2.4 CRD, bundled runtimes, and metrics compatibility contract."""
         trainjob_crds = list(
             yaml.safe_load_all(
                 Path("src/templates/trainer-crds_trainjob_manifests.yaml").read_text()
@@ -71,13 +71,8 @@ class TestCharm:
         runtimes = [yaml.safe_load(Path(path).read_text()) for path in TRAINING_RUNTIMES_FILES]
         assert {
             "deepspeed-distributed",
-            "jax-distributed",
             "mlx-distributed",
             "torch-distributed",
-            "torchtune-llama3.2-1b",
-            "torchtune-llama3.2-3b",
-            "torchtune-qwen2.5-1.5b",
-            "xgboost-distributed",
         } == {runtime["metadata"]["name"] for runtime in runtimes}
 
         config_maps = list(

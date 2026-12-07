@@ -3,6 +3,7 @@
 ## Overview
 
 This repository hosts the Kubernetes Trainer for Kubeflow training jobs.
+It bundles the DeepSpeed, MLX and PyTorch distributed training runtimes.
 
 ## Description
 
