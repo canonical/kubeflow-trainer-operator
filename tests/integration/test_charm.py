@@ -444,7 +444,10 @@ async def test_remove_with_resources_present(ops_test: OpsTest):
     assert_resources_removed()
 
 
-@pytest.mark.skip("Due to https://github.com/canonical/training-operator/issues/170")
+@pytest.mark.skip(
+    "Needs Trainer v2 upgrade and migration coverage: "
+    "https://github.com/canonical/kubeflow-trainer-operator/issues/82"
+)
 @pytest.mark.abort_on_fail
 async def test_upgrade(ops_test: OpsTest):
     """Test upgrade.
@@ -513,7 +516,10 @@ async def test_upgrade(ops_test: OpsTest):
             assert "paddlejobs" in rule.resources
 
 
-@pytest.mark.skip("Due to https://github.com/canonical/training-operator/issues/170")
+@pytest.mark.skip(
+    "Depends on the skipped upgrade test: "
+    "https://github.com/canonical/kubeflow-trainer-operator/issues/82"
+)
 @pytest.mark.abort_on_fail
 async def test_remove_without_resources(ops_test: OpsTest):
     """Test remove when no resources are present.
