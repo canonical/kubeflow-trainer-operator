@@ -40,10 +40,14 @@ APP_PREVIOUS_CHANNEL = "2.1/stable"
 METRICS_PATH = "/metrics"
 METRICS_PORT = 8080
 TRAINER_CRD_TRAINJOB_RESOURCE_FILE = "src/templates/trainer-crds_trainjob_manifests.yaml"
+TRAINER_CRD_OPTIMIZATIONJOB_RESOURCE_FILE = (
+    "src/templates/trainer-crds_optimizationjob_manifests.yaml"
+)
 TRAINER_CRD_RUNTIMES_RESOURCE_FILE = "src/templates/trainer-crds_runtimes_manifests.yaml"
 CRD_RESOURCE_FILES = [
     TRAINER_CRD_RUNTIMES_RESOURCE_FILE,
     TRAINER_CRD_TRAINJOB_RESOURCE_FILE,
+    TRAINER_CRD_OPTIMIZATIONJOB_RESOURCE_FILE,
     "src/templates/jobset-crds_manifests.yaml.j2",
 ]
 WEBHOOK_TARGET_PORT = "9443"
@@ -203,6 +207,7 @@ def lightkube_create_global_resources() -> dict:
         for crd in yaml.safe_load_all(
             Path(TRAINER_CRD_RUNTIMES_RESOURCE_FILE).read_text()
             + Path(TRAINER_CRD_TRAINJOB_RESOURCE_FILE).read_text()
+            + Path(TRAINER_CRD_OPTIMIZATIONJOB_RESOURCE_FILE).read_text()
         )
     ]
     jobs_classes = {}

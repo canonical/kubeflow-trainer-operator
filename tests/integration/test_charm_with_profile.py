@@ -33,6 +33,9 @@ APP_NAME = "kubeflow-trainer"
 log = logging.getLogger(__name__)
 
 TRAINER_CRD_TRAINJOB_RESOURCE_FILE = "src/templates/trainer-crds_trainjob_manifests.yaml"
+TRAINER_CRD_OPTIMIZATIONJOB_RESOURCE_FILE = (
+    "src/templates/trainer-crds_optimizationjob_manifests.yaml"
+)
 TRAINER_CRD_RUNTIMES_RESOURCE_FILE = "src/templates/trainer-crds_runtimes_manifests.yaml"
 
 
@@ -40,6 +43,7 @@ def _build_crd_kinds():
     crd_yaml = yaml.safe_load_all(
         Path(TRAINER_CRD_RUNTIMES_RESOURCE_FILE).read_text()
         + Path(TRAINER_CRD_TRAINJOB_RESOURCE_FILE).read_text()
+        + Path(TRAINER_CRD_OPTIMIZATIONJOB_RESOURCE_FILE).read_text()
     )
     crd_kinds = []
     for crd in crd_yaml:

@@ -232,7 +232,6 @@ rules:
   - apiGroups:
       - trainer.kubeflow.org
     resources:
-      - clustertrainingruntimes
       - trainingruntimes
     verbs:
       - get
@@ -248,42 +247,12 @@ rules:
       - get
       - list
       - patch
-      - update
       - watch
   - apiGroups:
-      - trainer.kubeflow.org
-    resources:
-      - optimizationjobs
-    verbs:
-      - create
-      - delete
-      - get
-      - list
-      - patch
-      - update
-      - watch
-  - apiGroups:
-      - trainer.kubeflow.org
-    resources:
-      - trainjobs/status
-      - optimizationjobs/status
-    verbs:
-      - get
-  - apiGroups:
-    - ""
+      - ""
     resources:
       - pods
-    verbs:
-      - list
-  - apiGroups:
-      - ""
-    resources:
       - pods/log
-    verbs:
-      - get
-  - apiGroups:
-      - ""
-    resources:
       - events
     verbs:
       - get
@@ -315,18 +284,9 @@ rules:
   - apiGroups:
       - trainer.kubeflow.org
     resources:
-      - clustertrainingruntimes
-      - optimizationjobs
       - trainingruntimes
       - trainjobs
     verbs:
       - get
       - list
       - watch
-  - apiGroups:
-      - trainer.kubeflow.org
-    resources:
-      - trainjobs/status
-      - optimizationjobs/status
-    verbs:
-      - get

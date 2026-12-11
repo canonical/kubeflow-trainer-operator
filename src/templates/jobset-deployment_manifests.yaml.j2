@@ -14,6 +14,7 @@ metadata:
 spec:
   replicas: 1
   selector:
+    # Deployment selectors are immutable; preserve these labels for upgrades.
     matchLabels:
       app.kubernetes.io/name: {{ app_name }}-jobset
       control-plane: {{ namespace }}-{{ app_name }}

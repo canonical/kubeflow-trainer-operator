@@ -16,7 +16,11 @@ from ops import ErrorStatus
 from ops.model import ActiveStatus, BlockedStatus, MaintenanceStatus, WaitingStatus
 from ops.testing import Harness
 
-from charm import TRAINING_RUNTIMES_FILES, KubeflowTrainerOperatorCharm
+from charm import (
+    CRD_TRAINJOB_RESOURCE_FILES,
+    TRAINING_RUNTIMES_FILES,
+    KubeflowTrainerOperatorCharm,
+)
 
 
 class _FakeResponse:
@@ -59,14 +63,16 @@ class TestCharm:
 
     def test_v24_manifests_include_optimization_and_bundled_runtimes(self):
         """Check the v2.4 CRD, bundled runtimes, and metrics compatibility contract."""
-        trainjob_crds = list(
-            yaml.safe_load_all(
-                Path("src/templates/trainer-crds_trainjob_manifests.yaml").read_text()
-            )
-        )
-        assert any(
-            crd["spec"]["names"]["kind"] == "OptimizationJob" for crd in trainjob_crds if crd
-        )
+        trainjob_crds = [
+            crd
+            for path in CRD_TRAINJOB_RESOURCE_FILES
+            for crd in yaml.safe_load_all(Path(path).read_text())
+            if crd
+        ]
+        assert {crd["spec"]["names"]["kind"] for crd in trainjob_crds} == {
+            "TrainJob",
+            "OptimizationJob",
+        }
 
         runtimes = [yaml.safe_load(Path(path).read_text()) for path in TRAINING_RUNTIMES_FILES]
         assert {
@@ -90,6 +96,35 @@ class TestCharm:
             "secretName": "trainer-webhook-cert",
         }
         assert config["statusServer"]["port"] == 10443
+
+    def test_trainer_user_roles_follow_upstream_permissions(self):
+        roles = yaml.safe_load_all(
+            Template(Path("src/templates/trainer-roles_manifests.yaml.j2").read_text()).render(
+                app_name="trainer", namespace="kubeflow"
+            )
+        )
+        roles = {role["metadata"]["name"]: role for role in roles}
+
+        def permits(role, group, resource, verb):
+            return any(
+                group in rule["apiGroups"]
+                and resource in rule["resources"]
+                and verb in rule["verbs"]
+                for rule in roles[f"trainer-{role}"]["rules"]
+            )
+
+        for role in ("edit", "view"):
+            assert not permits(role, "trainer.kubeflow.org", "clustertrainingruntimes", "get")
+            assert not permits(role, "trainer.kubeflow.org", "optimizationjobs", "get")
+            assert not permits(role, "trainer.kubeflow.org", "trainjobs/status", "get")
+            assert permits(role, "trainer.kubeflow.org", "trainjobs", "get")
+        assert not permits("edit", "trainer.kubeflow.org", "trainjobs", "update")
+        assert permits("edit", "trainer.kubeflow.org", "trainjobs", "patch")
+        assert permits("edit", "", "pods", "get")
+        assert permits("edit", "", "pods/log", "watch")
+        assert permits(
+            "view-cluster-runtimes", "trainer.kubeflow.org", "clustertrainingruntimes", "get"
+        )
 
     @pytest.mark.parametrize("app_name", ["kubeflow-trainer", "custom-trainer"])
     def test_sdk_public_configmap_is_readable_for_any_app_name(self, app_name):

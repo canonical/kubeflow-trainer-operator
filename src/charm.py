@@ -61,6 +61,7 @@ CRD_JOBSET_RESOURCE_FILES = [
 ]
 CRD_TRAINJOB_RESOURCE_FILES = [
     "src/templates/trainer-crds_trainjob_manifests.yaml",
+    "src/templates/trainer-crds_optimizationjob_manifests.yaml",
 ]
 TRAINING_RUNTIMES_FILES = [
     "src/training_runtimes/deepspeed_distributed.yaml",

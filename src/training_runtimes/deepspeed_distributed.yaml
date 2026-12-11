@@ -50,6 +50,7 @@ spec:
                     fsGroup: 1000
                   containers:
                     - name: node
+                      # TODO: replace with the matching Canonical DeepSpeed rock when available.
                       image: ghcr.io/kubeflow/trainer/deepspeed-runtime:v2.4.0
                       securityContext:
                         runAsUser: 1000
@@ -82,6 +83,7 @@ spec:
                     fsGroup: 1000
                   containers:
                     - name: node
+                      # TODO: replace with the matching Canonical DeepSpeed rock when available.
                       image: ghcr.io/kubeflow/trainer/deepspeed-runtime:v2.4.0
                       securityContext:
                         runAsUser: 1000
