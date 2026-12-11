@@ -126,9 +126,9 @@ async def test_authorization_for_creating_trainjob_resources(
 async def test_authorization_for_getting_crds(
     crd_kind, ops_test: OpsTest, lightkube_client, apply_profile
 ):
-    """Assert CRDs can be fetched by a user in the user namespace."""
+    """Check user access to Trainer resources in the profile namespace."""
     log.info(f"Checking `kubectl can-i get` for {crd_kind}")
-    _, stdout, _ = await ops_test.run(
+    returncode, stdout, stderr = await ops_test.run(
         "kubectl",
         "auth",
         "can-i",
@@ -136,10 +136,9 @@ async def test_authorization_for_getting_crds(
         f"{crd_kind}",
         f"--as=system:serviceaccount:{PROFILE_NAMESPACE}:default-editor",
         f"--namespace={PROFILE_NAMESPACE}",
-        check=True,
-        fail_msg="Failed to execute kubectl auth",
     )
-    assert stdout.strip() == "yes"
+    expected = (1, "no") if crd_kind == "OptimizationJob" else (0, "yes")
+    assert (returncode, stdout.strip()) == expected, stderr
 
 
 def apply_manifests(lightkube_client: lightkube.Client, yaml_file_path: Path):

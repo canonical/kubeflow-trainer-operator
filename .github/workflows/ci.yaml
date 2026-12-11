@@ -182,7 +182,7 @@ jobs:
         if: always()
 
       - name: Get validatingwebhookconfigurations
-        run: kubectl get validatingwebhookconfigurations validator.kubeflow-trainer.kubeflow.org -o yaml
+        run: kubectl get validatingwebhookconfigurations validator.trainer.kubeflow.org -o yaml
         if: failure()
 
       - name: Get pods
