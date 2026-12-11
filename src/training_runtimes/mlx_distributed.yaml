@@ -36,54 +36,54 @@ spec:
       successPolicy:
         operator: All
         targetReplicatedJobs:
-          - launcher
+        - launcher
       replicatedJobs:
+      - name: node
+        template:
+          spec:
+            template:
+              metadata:
+                labels:
+                  istio.io/dataplane-mode: none
+              spec:
+                securityContext:
+                  fsGroup: 1000
+                containers:
+                - name: node
+                      # TODO: replace with the matching Canonical MLX rock when available.
+                  image: docker.io/charmedkubeflow/mlx-runtime:2.4.0-cuda13.4.3-devel-c86466a-20261211162730
+                  securityContext:
+                    runAsUser: 1000
+                  command:
+                  - /usr/sbin/sshd
+                  args:
+                  - -De
+                  - -f
+                  - /home/mpiuser/.sshd_config
+                  readinessProbe:
+                    tcpSocket:
+                      port: 2222
+                    initialDelaySeconds: 5
+      - name: launcher
+        dependsOn:
         - name: node
-          template:
-            spec:
-              template:
-                metadata:
-                  labels:
-                    istio.io/dataplane-mode: none
-                spec:
-                  securityContext:
-                    fsGroup: 1000
-                  containers:
-                    - name: node
-                      # TODO: replace with the matching Canonical MLX rock when available.
-                      image: ghcr.io/kubeflow/trainer/mlx-runtime:v2.4.0
-                      securityContext:
-                        runAsUser: 1000
-                      command:
-                        - /usr/sbin/sshd
-                      args:
-                        - -De
-                        - -f
-                        - /home/mpiuser/.sshd_config
-                      readinessProbe:
-                        tcpSocket:
-                          port: 2222
-                        initialDelaySeconds: 5
-        - name: launcher
-          dependsOn:
-            - name: node
-              status: Ready
-          template:
-            metadata:
-              labels:
-                trainer.kubeflow.org/trainjob-ancestor-step: trainer
-            spec:
-              template:
-                metadata:
-                  labels:
+          status: Ready
+        template:
+          metadata:
+            labels:
+              trainer.kubeflow.org/trainjob-ancestor-step: trainer
+          spec:
+            template:
+              metadata:
+                labels:
                     # Opt out of Istio ambient mesh to enable pod-to-pod communication for distributed training.
-                    istio.io/dataplane-mode: none
-                spec:
-                  securityContext:
-                    fsGroup: 1000
-                  containers:
-                    - name: node
+                  istio.io/dataplane-mode: none
+              spec:
+                securityContext:
+                  fsGroup: 1000
+                containers:
+                - name: node
                       # TODO: replace with the matching Canonical MLX rock when available.
-                      image: ghcr.io/kubeflow/trainer/mlx-runtime:v2.4.0
-                      securityContext:
-                        runAsUser: 1000
+                  image: docker.io/charmedkubeflow/mlx-runtime:2.4.0-cuda13.4.3-devel-c86466a-20261211162730
+                  securityContext:
+                    runAsUser: 1000
