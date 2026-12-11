@@ -1,53 +1,57 @@
+# Copyright The Kubeflow Authors.
+#
+# Licensed under the Apache License, Version 2.0 (the "License");
+# you may not use this file except in compliance with the License.
+# You may obtain a copy of the License at
+#
+#     http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing, software
+# distributed under the License is distributed on an "AS IS" BASIS,
+# WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+# See the License for the specific language governing permissions and
+# limitations under the License.
+
+# Source https://github.com/kubeflow/trainer/blob/v2.4.0/manifests/base/runtimes/mlx_distributed.yaml
+# Charm adaptation: opt out of Istio ambient mesh for MPI pod-to-pod communication.
 apiVersion: trainer.kubeflow.org/v1alpha1
 kind: ClusterTrainingRuntime
 metadata:
+  name: mlx-distributed
   labels:
     trainer.kubeflow.org/framework: mlx
-  name: mlx-distributed
+    trainer.kubeflow.org/webhook-validation: disabled
 spec:
   mlPolicy:
-    mpi:
-      mpiImplementation: OpenMPI
-      numProcPerNode: 1
-      runLauncherAsNode: true
-      sshAuthMountPath: /home/mpiuser/.ssh
     numNodes: 1
+    mpi:
+      numProcPerNode: 1
+      mpiImplementation: OpenMPI
+      sshAuthMountPath: /home/mpiuser/.ssh
+      runLauncherAsNode: true
   template:
     spec:
       network:
         publishNotReadyAddresses: true
+      successPolicy:
+        operator: All
+        targetReplicatedJobs:
+          - launcher
       replicatedJobs:
-        - name: launcher
-          template:
-            metadata:
-              labels:
-                trainer.kubeflow.org/trainjob-ancestor-step: trainer
-            spec:
-              template:
-                metadata:
-                  labels:
-                    sidecar.istio.io/inject: 'false'
-                    # Opt out of Istio ambient mesh to enable pod-to-pod communication for distributed training.
-                    istio.io/dataplane-mode: none
-                spec:
-                  containers:
-                    - name: node
-                      image: docker.io/charmedkubeflow/mlx-runtime:2.1.0-cuda12.8.1-devel-2a2b2e4-20261202083103
-                      securityContext:
-                        runAsUser: 1000
         - name: node
           template:
             spec:
               template:
                 metadata:
                   labels:
-                    sidecar.istio.io/inject: 'false'
-                    # Opt out of Istio ambient mesh to enable pod-to-pod communication for distributed training.
                     istio.io/dataplane-mode: none
                 spec:
+                  securityContext:
+                    fsGroup: 1000
                   containers:
                     - name: node
-                      image: docker.io/charmedkubeflow/mlx-runtime:2.1.0-cuda12.8.1-devel-2a2b2e4-20261202083103
+                      # TODO: replace with the matching Canonical MLX rock when available.
+                      image: ghcr.io/kubeflow/trainer/mlx-runtime:v2.4.0
                       securityContext:
                         runAsUser: 1000
                       command:
@@ -60,7 +64,26 @@ spec:
                         tcpSocket:
                           port: 2222
                         initialDelaySeconds: 5
-      successPolicy:
-        operator: All
-        targetReplicatedJobs:
-        - launcher
+        - name: launcher
+          dependsOn:
+            - name: node
+              status: Ready
+          template:
+            metadata:
+              labels:
+                trainer.kubeflow.org/trainjob-ancestor-step: trainer
+            spec:
+              template:
+                metadata:
+                  labels:
+                    # Opt out of Istio ambient mesh to enable pod-to-pod communication for distributed training.
+                    istio.io/dataplane-mode: none
+                spec:
+                  securityContext:
+                    fsGroup: 1000
+                  containers:
+                    - name: node
+                      # TODO: replace with the matching Canonical MLX rock when available.
+                      image: ghcr.io/kubeflow/trainer/mlx-runtime:v2.4.0
+                      securityContext:
+                        runAsUser: 1000

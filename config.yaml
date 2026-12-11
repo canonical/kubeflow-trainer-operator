@@ -1,6 +1,7 @@
 options:
   kubeflow-trainer-image:
-    default: docker.io/charmedkubeflow/kubeflow-trainer:2.1.0-5c8ae13-20260901041633
+    # TODO: switch back to the Canonical rock when available
+    default: ghcr.io/kubeflow/trainer/trainer-controller-manager:v2.4.0
     description: |
       Container image to be used by the Kubeflow Trainer workload.
     type: string
@@ -8,9 +9,4 @@ options:
     default: docker.io/charmedkubeflow/jobset:0.13.0-0c4c894-20261203084411
     description: |
       Container image to be used by the JobSet workload.
-    type: string
-  lws-image:
-    default: docker.io/charmedkubeflow/leaderworkerset:0.8.0-82d121a-20261202082302
-    description: |
-      Container image to be used by the Leader Worker Set workload.
     type: string
