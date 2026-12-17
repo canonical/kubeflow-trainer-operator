@@ -275,7 +275,9 @@ async def test_create_training_jobs(ops_test: OpsTest, example: str):
 
     async def wait_for_job_complete():
         """Wait until the job is Complete; raises ConditionError if it reports Failed."""
-        async with lightkube.AsyncClient() as async_client:
+        # lightkube's AsyncClient is not an async context manager, so close it explicitly.
+        async_client = lightkube.AsyncClient()
+        try:
             await async_client.wait(
                 job_class,
                 job_object.metadata.name,
@@ -283,6 +285,8 @@ async def test_create_training_jobs(ops_test: OpsTest, example: str):
                 for_conditions=["Complete"],
                 raise_for_conditions=["Failed"],
             )
+        finally:
+            await async_client.close()
 
     @tenacity.retry(
         wait=tenacity.wait_exponential(multiplier=1, min=1, max=10),
