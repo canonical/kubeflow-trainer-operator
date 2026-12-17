@@ -33,7 +33,8 @@ source .tox/unit/bin/activate
 ```shell
 tox -e lint          # code style
 tox -e unit          # unit tests
-tox -e integration   # integration tests
+tox -e integration   # integration tests with Istio ambient
+tox -e integration-with-profiles  # profiles authorization tests
 tox                  # runs 'lint' and 'unit' environments
 ```
 

@@ -1,3 +1,4 @@
+# Source https://github.com/kubeflow/trainer/blob/v2.4.0/manifests/base/manager/manager.yaml
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -17,7 +18,6 @@ spec:
       labels:
         app.kubernetes.io/name: {{ app_name }}-manager
         app.kubernetes.io/component: manager
-        sidecar.istio.io/inject: "false"
     spec:
       containers:
         - name: manager
@@ -27,9 +27,23 @@ spec:
           args:
             - --config=/controller_manager_config.yaml
             - --zap-log-level=2
+          ports:
+            - containerPort: 8081
+              name: health
+              protocol: TCP
+            - containerPort: 8080
+              name: metrics
+              protocol: TCP
+            - containerPort: 9443
+              name: webhook
+              protocol: TCP
+            - containerPort: 10443
+              name: status-server
+              protocol: TCP
           securityContext:
             allowPrivilegeEscalation: false
             runAsNonRoot: true
+            readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
@@ -46,14 +60,14 @@ spec:
           livenessProbe:
             httpGet:
               path: /healthz
-              port: 8081
+              port: health
             initialDelaySeconds: 15
             periodSeconds: 20
             timeoutSeconds: 3
           readinessProbe:
             httpGet:
               path: /readyz
-              port: 8081
+              port: health
             initialDelaySeconds: 10
             periodSeconds: 15
             timeoutSeconds: 3

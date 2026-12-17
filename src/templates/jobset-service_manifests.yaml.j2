@@ -1,7 +1,9 @@
+# Source https://github.com/kubernetes-sigs/jobset/releases/download/v0.13.0/manifests.yaml
 apiVersion: v1
 kind: Service
 metadata:
   labels:
+    app.kubernetes.io/instance: {{ app_name }}-jobset
     app.kubernetes.io/name: {{ app_name }}-jobset
     control-plane: {{ namespace }}-{{ app_name }}
   name: {{ app_name }}-jobset-controller-manager-metrics-service
@@ -13,6 +15,8 @@ spec:
     protocol: TCP
     targetPort: 8443
   selector:
+    app.kubernetes.io/instance: {{ app_name }}-jobset
+    app.kubernetes.io/name: {{ app_name }}-jobset
     control-plane: {{ namespace }}-{{ app_name }}
 ---
 apiVersion: v1
@@ -21,9 +25,9 @@ metadata:
   labels:
     app.kubernetes.io/component: webhook
     app.kubernetes.io/created-by: jobset
-    app.kubernetes.io/instance: webhook-service
+    app.kubernetes.io/instance: {{ app_name }}-jobset
     app.kubernetes.io/managed-by: kustomize
-    app.kubernetes.io/name: service
+    app.kubernetes.io/name: {{ app_name }}-jobset
     app.kubernetes.io/part-of: jobset
   name: {{ app_name }}-jobset-webhook-service
   namespace: {{ namespace }}
@@ -33,4 +37,6 @@ spec:
     protocol: TCP
     targetPort: {{ webhook_target_port }}
   selector:
+    app.kubernetes.io/instance: {{ app_name }}-jobset
+    app.kubernetes.io/name: {{ app_name }}-jobset
     control-plane: {{ namespace }}-{{ app_name }}

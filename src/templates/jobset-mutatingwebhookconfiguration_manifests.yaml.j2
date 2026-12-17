@@ -1,7 +1,11 @@
+# Source https://github.com/kubernetes-sigs/jobset/releases/download/v0.13.0/manifests.yaml
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: MutatingWebhookConfiguration
 metadata:
+  labels:
+    app.kubernetes.io/instance: {{ app_name }}-jobset
+    app.kubernetes.io/name: {{ app_name }}-jobset
   name: jobset-mutating-webhook-configuration
 webhooks:
 - admissionReviewVersions:
