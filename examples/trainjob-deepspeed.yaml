@@ -45,6 +45,9 @@ spec:
                 "train_batch_size": 10 * world_size,
                 "train_micro_batch_size_per_gpu": 10,
                 "optimizer": {"type": "SGD", "params": {"lr": 0.01}},
+                # DeepSpeed clips gradients to norm 1.0 by default; 10.0 lets the early steps move far enough to
+                # converge in 50 epochs.
+                "gradient_clipping": 10.0,
             },
         )
 
