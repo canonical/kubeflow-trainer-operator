@@ -1,6 +1,7 @@
 # Copyright 2021 Canonical Ltd.
 # See LICENSE file for licensing details.
 
+import asyncio
 import glob
 import logging
 from pathlib import Path
@@ -51,6 +52,7 @@ CRD_RESOURCE_FILES = [
     "src/templates/jobset-crds_manifests.yaml.j2",
 ]
 WEBHOOK_TARGET_PORT = "9443"
+JOB_COMPLETE_TIMEOUT_SECONDS = 1200
 JOBSET_DEPLOYMENT_YAML = yaml.safe_load(
     Template(JOBSET_DEPLOYMENT_FILE).render(
         **{
@@ -227,9 +229,9 @@ JOBS_CLASSES = lightkube_create_global_resources()
 
 @pytest.mark.parametrize("example", glob.glob("examples/*.yaml"))
 async def test_create_training_jobs(ops_test: OpsTest, example: str):
-    """Validates that a training job can be created and is running.
+    """Validates that a training job can be created and runs to completion.
 
-    Asserts on the *Job status.
+    Asserts on the *Job status and removes the job afterwards.
     """
     namespace = ops_test.model_name
     lightkube_client = lightkube.Client()
@@ -271,33 +273,35 @@ async def test_create_training_jobs(ops_test: OpsTest, example: str):
 
         assert job is not None, f"{job_object.metadata.name} does not exist"
 
-    # Wait for the *Job to have a status
-    # TODO: change this workaround after
-    # we have an implementation in lightkube
+    async def wait_for_job_complete():
+        """Wait until the job is Complete; raises ConditionError if it reports Failed."""
+        async with lightkube.AsyncClient() as async_client:
+            await async_client.wait(
+                job_class,
+                job_object.metadata.name,
+                namespace=namespace,
+                for_conditions=["Complete"],
+                raise_for_conditions=["Failed"],
+            )
+
     @tenacity.retry(
-        wait=tenacity.wait_exponential(multiplier=2, min=1, max=30),
-        stop=tenacity.stop_after_attempt(45),
+        wait=tenacity.wait_exponential(multiplier=1, min=1, max=10),
+        stop=tenacity.stop_after_delay(120),
         reraise=True,
     )
-    def assert_job_status_running_success():
-        """Asserts on the job status.
-
-        Retries multiple times using tenacity to allow time for the training job
-        to change its status from None -> Created -> Running/Succeeded.
-        """
-        job_status = lightkube_client.get(
-            job_class.Status, name=job_object.metadata.name, namespace=namespace
-        ).status["conditions"][-1]["type"]
-
-        # Check whether the last status of *Job is Running/Success
-        assert job_status in [
-            "Running",
-            "Complete",
-        ], f"{job_object.metadata.name} was not running or did not succeed (status == {job_status})"
+    def assert_job_removed():
+        """Asserts that the job was deleted."""
+        names = {j.metadata.name for j in lightkube_client.list(job_class, namespace=namespace)}
+        assert job_object.metadata.name not in names, f"{job_object.metadata.name} still exists"
 
     create_training_job()
-    assert_get_job()
-    assert_job_status_running_success()
+    try:
+        assert_get_job()
+        # lightkube's wait has no timeout of its own, so bound it with asyncio.wait_for.
+        await asyncio.wait_for(wait_for_job_complete(), timeout=JOB_COMPLETE_TIMEOUT_SECONDS)
+    finally:
+        lightkube_client.delete(job_class, job_object.metadata.name, namespace=namespace)
+        assert_job_removed()
     await ops_test.model.wait_for_idle(
         apps=[APP_NAME], status="active", raise_on_blocked=True, timeout=60 * 10
     )
