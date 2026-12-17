@@ -12,10 +12,14 @@ spec:
     # It sets only the OMPI_COMM_WORLD_* variables (rank, size, local rank), not the RANK/WORLD_SIZE/LOCAL_RANK/
     # MASTER_ADDR/MASTER_PORT that PyTorch's distributed backend needs (torchrun sets those, mpirun doesn't).
     # DeepSpeed derives them from MPI via mpi4py in init_distributed.
+    # On CPU, init_distributed JIT-builds a C++ op with ninja, which pip installs in ~/.local/bin. Ranks started over SSH
+    # get sshd's default PATH without it, so -x PATH forwards the launcher's PATH.
     command:
       - mpirun
       - --hostfile
       - /etc/mpi/hostfile
+      - -x
+      - PATH
       - -x
       - DS_ACCELERATOR=cpu
       - -x
