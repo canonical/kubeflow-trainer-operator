@@ -28,6 +28,7 @@ from lightkube.models.core_v1 import Capabilities
 from lightkube.resources.apiextensions_v1 import CustomResourceDefinition
 from lightkube.resources.core_v1 import Pod
 from lightkube.resources.rbac_authorization_v1 import ClusterRole
+from lightkube.types import CascadeType
 from pytest_operator.plugin import OpsTest
 
 logger = logging.getLogger(__name__)
@@ -329,7 +330,13 @@ async def test_create_training_jobs(ops_test: OpsTest, example: str):
             log_job_pods()
         finally:
             # Always delete the job, even if logging fails, to free its CPU for the next examples.
-            lightkube_client.delete(job_class, job_object.metadata.name, namespace=namespace)
+            # Foreground keeps the job until its pods are gone, so assert_job_removed waits too.
+            lightkube_client.delete(
+                job_class,
+                job_object.metadata.name,
+                namespace=namespace,
+                cascade=CascadeType.FOREGROUND,
+            )
             assert_job_removed()
     await ops_test.model.wait_for_idle(
         apps=[APP_NAME], status="active", raise_on_blocked=True, timeout=60 * 10
