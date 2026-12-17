@@ -231,7 +231,7 @@ JOBS_CLASSES = lightkube_create_global_resources()
 async def test_create_training_jobs(ops_test: OpsTest, example: str):
     """Validates that a training job can be created and runs to completion.
 
-    Asserts on the *Job status and removes the job afterwards.
+    Asserts on the *Job status, logs its pods and removes the job afterwards.
     """
     namespace = ops_test.model_name
     lightkube_client = lightkube.Client()
@@ -288,6 +288,27 @@ async def test_create_training_jobs(ops_test: OpsTest, example: str):
         finally:
             await async_client.close()
 
+    def log_job_pods():
+        """Log the job conditions and its pods' logs, which are lost once the job is deleted."""
+        name = job_object.metadata.name
+        job = lightkube_client.get(job_class, name, namespace=namespace)
+        logger.info(f"{name} conditions: {(job.status or {}).get('conditions')}")
+        pods = list(
+            lightkube_client.list(
+                Pod, namespace=namespace, labels={"jobset.sigs.k8s.io/jobset-name": name}
+            )
+        )
+
+        if not pods:
+            logger.info(f"No pods found for {name}")
+
+        for pod in pods:
+            try:
+                logs = "".join(lightkube_client.log(pod.metadata.name, namespace=namespace))
+            except lightkube.ApiError as e:
+                logs = f"<no logs: {e.status.message}>"
+            logger.info(f"Pod {pod.metadata.name} ({pod.status.phase}) logs:\n{logs}")
+
     @tenacity.retry(
         wait=tenacity.wait_exponential(multiplier=1, min=1, max=10),
         stop=tenacity.stop_after_delay(120),
@@ -304,8 +325,12 @@ async def test_create_training_jobs(ops_test: OpsTest, example: str):
         # lightkube's wait has no timeout of its own, so bound it with asyncio.wait_for.
         await asyncio.wait_for(wait_for_job_complete(), timeout=JOB_COMPLETE_TIMEOUT_SECONDS)
     finally:
-        lightkube_client.delete(job_class, job_object.metadata.name, namespace=namespace)
-        assert_job_removed()
+        try:
+            log_job_pods()
+        finally:
+            # Always delete the job, even if logging fails, to free its CPU for the next examples.
+            lightkube_client.delete(job_class, job_object.metadata.name, namespace=namespace)
+            assert_job_removed()
     await ops_test.model.wait_for_idle(
         apps=[APP_NAME], status="active", raise_on_blocked=True, timeout=60 * 10
     )
