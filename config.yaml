@@ -1,7 +1,6 @@
 options:
   kubeflow-trainer-image:
-    # TODO: switch back to the Canonical rock when available
-    default: ghcr.io/kubeflow/trainer/trainer-controller-manager:v2.4.0
+    default: docker.io/charmedkubeflow/kubeflow-trainer:2.4.0-ae25fc2-20261125142913
     description: |
       Container image to be used by the Kubeflow Trainer workload.
     type: string
