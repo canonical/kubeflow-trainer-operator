@@ -14,6 +14,7 @@
 
 # Source https://github.com/kubeflow/trainer/blob/v2.4.0/manifests/base/runtimes/deepspeed_distributed.yaml
 # Charm adaptation: opt out of Istio ambient mesh for MPI pod-to-pod communication.
+# Charm adaptation: set workingDir to the writable mpiuser home, e.g. so mlx-lm can write its relative adapters dir.
 apiVersion: trainer.kubeflow.org/v1alpha1
 kind: ClusterTrainingRuntime
 metadata:
@@ -50,8 +51,8 @@ spec:
                     fsGroup: 1000
                   containers:
                     - name: node
-                      # TODO: replace with the matching Canonical DeepSpeed rock when available.
-                      image: ghcr.io/kubeflow/trainer/deepspeed-runtime:v2.4.0
+                      image: docker.io/charmedkubeflow/deepspeed-runtime:2.4.0-cuda13.4.3-devel-aa8f820-20261217083001
+                      workingDir: /home/mpiuser
                       securityContext:
                         runAsUser: 1000
                       command:
@@ -83,7 +84,7 @@ spec:
                     fsGroup: 1000
                   containers:
                     - name: node
-                      # TODO: replace with the matching Canonical DeepSpeed rock when available.
-                      image: ghcr.io/kubeflow/trainer/deepspeed-runtime:v2.4.0
+                      image: docker.io/charmedkubeflow/deepspeed-runtime:2.4.0-cuda13.4.3-devel-aa8f820-20261217083001
+                      workingDir: /home/mpiuser
                       securityContext:
                         runAsUser: 1000
