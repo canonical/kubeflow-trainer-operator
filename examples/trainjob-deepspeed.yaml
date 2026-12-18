@@ -7,5 +7,64 @@ spec:
     name: deepspeed-distributed
   trainer:
     numNodes: 2
-    # Overrides only the launcher's command; the rock's default entrypoint never exits, so `test_create_training_jobs` fails.
-    command: ["mpirun", "--hostfile", "/etc/mpi/hostfile", "python", "-c", "import deepspeed; print(deepspeed.__version__)"]
+    # The script is a tiny CPU-only distributed linear regression (y = 3x) run by DeepSpeed, so it needs no dataset or GPU.
+    # mpirun starts one process per node and forwards the -x variables to every rank.
+    # It sets only the OMPI_COMM_WORLD_* variables (rank, size, local rank), not the RANK/WORLD_SIZE/LOCAL_RANK/
+    # MASTER_ADDR/MASTER_PORT that PyTorch's distributed backend needs (torchrun sets those, mpirun doesn't).
+    # DeepSpeed derives them from MPI via mpi4py in init_distributed.
+    # On CPU, init_distributed JIT-builds a C++ op with ninja, which pip installs in ~/.local/bin. Ranks started over SSH
+    # get sshd's default PATH without it, so -x PATH forwards the launcher's PATH.
+    command:
+      - mpirun
+      - --hostfile
+      - /etc/mpi/hostfile
+      - -x
+      - PATH
+      - -x
+      - DS_ACCELERATOR=cpu
+      - -x
+      - PYTHONUNBUFFERED=1
+      - python
+      - -c
+      - |
+        import deepspeed
+        import torch
+
+        deepspeed.init_distributed(dist_backend="gloo")
+        rank = deepspeed.comm.get_rank()
+        world_size = deepspeed.comm.get_world_size()
+        epochs = 50
+        model = torch.nn.Linear(1, 1, bias=False)
+        torch.nn.init.zeros_(model.weight)
+
+        # Each rank sees all 10 samples per step; the key says "per_gpu" but means "per process" (also on CPU).
+        engine, _, _, _ = deepspeed.initialize(
+            model=model,
+            model_parameters=model.parameters(),
+            config={
+                "train_batch_size": 10 * world_size,
+                "train_micro_batch_size_per_gpu": 10,
+                "optimizer": {"type": "SGD", "params": {"lr": 0.01}},
+                # DeepSpeed clips gradients to norm 1.0 by default; 10.0 lets the early steps move far enough to
+                # converge in 50 epochs.
+                "gradient_clipping": 10.0,
+            },
+        )
+
+        x = torch.arange(10.0).unsqueeze(1)
+        y = 3 * x
+
+        for epoch in range(1, epochs + 1):
+            loss = torch.nn.functional.mse_loss(engine(x), y)
+            engine.backward(loss)
+            engine.step()
+            print(f"[rank {rank}] epoch {epoch:>2}/{epochs}  loss={loss.item():>9.3f}  w={model.weight.item():.3f}")
+
+        w = model.weight.item()
+        assert abs(w - 3) < 0.1, f"[rank {rank}] did not converge: learned w={w:.3f}, expected 3 +/- 0.1"
+        if rank == 0:
+            print(f"TRAINING_COMPLETE world_size={world_size} w={w:.3f}")
+    resourcesPerNode:
+      requests:
+        cpu: "1"
+        memory: 2Gi
