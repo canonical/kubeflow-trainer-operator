@@ -7,8 +7,48 @@ spec:
     name: torch-distributed
   trainer:
     numNodes: 2
-    image: docker.io/kubeflowkatib/pytorch-mnist:v1beta1-45c5727
+    # torchrun reads the rendezvous settings (PET_*) that the Trainer injects.
+    # The script is a tiny CPU-only distributed linear regression (y = 3x), so it needs no dataset.
     command:
-      - "python3"
-      - "/opt/pytorch-mnist/mnist.py"
-      - "--epochs=1"
+      - torchrun
+      - --no-python
+      - python3
+      - -c
+      - |
+        import torch
+        import torch.distributed as dist
+
+        dist.init_process_group(backend="gloo")
+        rank = dist.get_rank()
+        epochs = 50
+
+        w = torch.zeros(1, requires_grad=True)
+        x = torch.arange(10.0)
+        y = 3 * x
+
+        for epoch in range(1, epochs + 1):
+            loss = ((w * x - y) ** 2).mean()
+            loss.backward()
+            # Average the gradients across all ranks, as DistributedDataParallel does.
+            dist.all_reduce(w.grad)
+            w.grad /= dist.get_world_size()
+            with torch.no_grad():
+                w -= 0.01 * w.grad
+            w.grad.zero_()
+            print(f"[rank {rank}] epoch {epoch:>2}/{epochs}  loss={loss.item():>9.3f}  w={w.item():.3f}")
+
+        # Fail the job if training did not converge, so a broken setup cannot pass silently.
+        assert abs(w.item() - 3) < 0.1, (
+            f"[rank {rank}] did not converge: learned w={w.item():.3f}, expected 3 +/- 0.1"
+        )
+        if rank == 0:
+            print(f"TRAINING_COMPLETE world_size={dist.get_world_size()} w={w.item():.3f}")
+        dist.destroy_process_group()
+    # Flush each print right away so `kubectl logs -f` shows live progress and no output is lost if the pod dies.
+    env:
+      - name: PYTHONUNBUFFERED
+        value: "1"
+    resourcesPerNode:
+      requests:
+        cpu: "1"
+        memory: 1Gi
