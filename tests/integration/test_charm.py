@@ -1,6 +1,7 @@
 # Copyright 2021 Canonical Ltd.
 # See LICENSE file for licensing details.
 
+import asyncio
 import glob
 import logging
 from pathlib import Path
@@ -26,6 +27,7 @@ from lightkube.models.core_v1 import Capabilities
 from lightkube.resources.apiextensions_v1 import CustomResourceDefinition
 from lightkube.resources.core_v1 import Pod
 from lightkube.resources.rbac_authorization_v1 import ClusterRole
+from lightkube.types import CascadeType
 from pytest_operator.plugin import OpsTest
 
 logger = logging.getLogger(__name__)
@@ -42,6 +44,7 @@ METRICS_PORT = 8080
 TRAINER_CRD_TRAINJOB_RESOURCE_FILE = "src/templates/trainer-crds_trainjob_manifests.yaml"
 TRAINER_CRD_RUNTIMES_RESOURCE_FILE = "src/templates/trainer-crds_runtimes_manifests.yaml"
 WEBHOOK_TARGET_PORT = "9443"
+JOB_COMPLETE_TIMEOUT_SECONDS = 1200
 JOBSET_DEPLOYMENT_YAML = yaml.safe_load(
     Template(JOBSET_DEPLOYMENT_FILE).render(
         **{
@@ -206,10 +209,13 @@ JOBS_CLASSES = lightkube_create_global_resources()
 
 
 @pytest.mark.parametrize("example", glob.glob("examples/*.yaml"))
-async def test_create_training_jobs(ops_test: OpsTest, example: str):
-    """Validates that a training job can be created and is running.
+async def test_create_training_jobs(
+    ops_test: OpsTest, request: pytest.FixtureRequest, example: str
+):
+    """Validates that a training job can be created and runs to completion.
 
-    Asserts on the *Job status.
+    Asserts on the *Job status, logs its pods and removes the job afterwards,
+    unless --keep-jobs is set.
     """
     namespace = ops_test.model_name
     lightkube_client = lightkube.Client()
@@ -251,33 +257,82 @@ async def test_create_training_jobs(ops_test: OpsTest, example: str):
 
         assert job is not None, f"{job_object.metadata.name} does not exist"
 
-    # Wait for the *Job to have a status
-    # TODO: change this workaround after
-    # we have an implementation in lightkube
+    async def wait_for_job_complete():
+        """Wait until the job is Complete; raises ConditionError if it reports Failed."""
+        # lightkube's AsyncClient is not an async context manager, so close it explicitly.
+        async_client = lightkube.AsyncClient()
+        try:
+            await async_client.wait(
+                job_class,
+                job_object.metadata.name,
+                namespace=namespace,
+                for_conditions=["Complete"],
+                raise_for_conditions=["Failed"],
+            )
+        finally:
+            await async_client.close()
+
+    def log_job_pods():
+        """Log the job conditions and its pods' logs, which are lost once the job is deleted."""
+        name = job_object.metadata.name
+        job = lightkube_client.get(job_class, name, namespace=namespace)
+        logger.info(f"{name} conditions: {(job.status or {}).get('conditions')}")
+        pods = list(
+            lightkube_client.list(
+                Pod, namespace=namespace, labels={"jobset.sigs.k8s.io/jobset-name": name}
+            )
+        )
+
+        if not pods:
+            logger.info(f"No pods found for {name}")
+
+        for pod in pods:
+            try:
+                logs = "".join(lightkube_client.log(pod.metadata.name, namespace=namespace))
+            except lightkube.ApiError as e:
+                logs = f"<no logs: {e.status.message}>"
+            logger.info(f"Pod {pod.metadata.name} ({pod.status.phase}) logs:\n{logs}")
+
     @tenacity.retry(
-        wait=tenacity.wait_exponential(multiplier=2, min=1, max=30),
-        stop=tenacity.stop_after_attempt(45),
+        wait=tenacity.wait_exponential(multiplier=1, min=1, max=10),
+        stop=tenacity.stop_after_delay(120),
         reraise=True,
     )
-    def assert_job_status_running_success():
-        """Asserts on the job status.
-
-        Retries multiple times using tenacity to allow time for the training job
-        to change its status from None -> Created -> Running/Succeeded.
-        """
-        job_status = lightkube_client.get(
-            job_class.Status, name=job_object.metadata.name, namespace=namespace
-        ).status["conditions"][-1]["type"]
-
-        # Check whether the last status of *Job is Running/Success
-        assert job_status in [
-            "Running",
-            "Complete",
-        ], f"{job_object.metadata.name} was not running or did not succeed (status == {job_status})"
+    def assert_job_removed():
+        """Asserts that the job and its pods were deleted."""
+        name = job_object.metadata.name
+        names = {j.metadata.name for j in lightkube_client.list(job_class, namespace=namespace)}
+        assert name not in names, f"{name} still exists"
+        pods = lightkube_client.list(
+            Pod, namespace=namespace, labels={"jobset.sigs.k8s.io/jobset-name": name}
+        )
+        pod_names = [pod.metadata.name for pod in pods]
+        assert not pod_names, f"{name} pods still exist: {pod_names}"
 
     create_training_job()
-    assert_get_job()
-    assert_job_status_running_success()
+    try:
+        assert_get_job()
+        # lightkube's wait has no timeout of its own, so bound it with asyncio.wait_for.
+        await asyncio.wait_for(wait_for_job_complete(), timeout=JOB_COMPLETE_TIMEOUT_SECONDS)
+    finally:
+        try:
+            log_job_pods()
+        finally:
+            if request.config.getoption("--keep-jobs"):
+                logger.info(f"--keep-jobs is set, not deleting {job_object.metadata.name}")
+            else:
+                # Always delete the job, even if logging fails, to free its CPU for the next
+                # examples; assert_job_removed waits until its pods are gone.
+                # Use Background, not Foreground: Trainer 2.1 re-creates the JobSet of a finished
+                # TrainJob that still exists, so a Foreground deletion never completes.
+                # Fixed upstream in Trainer 2.2 (https://github.com/kubeflow/trainer/pull/3013).
+                lightkube_client.delete(
+                    job_class,
+                    job_object.metadata.name,
+                    namespace=namespace,
+                    cascade=CascadeType.BACKGROUND,
+                )
+                assert_job_removed()
     await ops_test.model.wait_for_idle(
         apps=[APP_NAME], status="active", raise_on_blocked=True, timeout=60 * 10
     )
