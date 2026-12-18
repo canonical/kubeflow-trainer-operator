@@ -10,3 +10,8 @@ def pytest_addoption(parser: Parser):
         "--charm-path",
         help="Path to charm file for performing tests on.",
     )
+    parser.addoption(
+        "--keep-jobs",
+        action="store_true",
+        help="Don't delete the training jobs after the test, to debug them.",
+    )

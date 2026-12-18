@@ -229,10 +229,13 @@ JOBS_CLASSES = lightkube_create_global_resources()
 
 
 @pytest.mark.parametrize("example", glob.glob("examples/*.yaml"))
-async def test_create_training_jobs(ops_test: OpsTest, example: str):
+async def test_create_training_jobs(
+    ops_test: OpsTest, request: pytest.FixtureRequest, example: str
+):
     """Validates that a training job can be created and runs to completion.
 
-    Asserts on the *Job status, logs its pods and removes the job afterwards.
+    Asserts on the *Job status, logs its pods and removes the job afterwards,
+    unless --keep-jobs is set.
     """
     namespace = ops_test.model_name
     lightkube_client = lightkube.Client()
@@ -329,15 +332,19 @@ async def test_create_training_jobs(ops_test: OpsTest, example: str):
         try:
             log_job_pods()
         finally:
-            # Always delete the job, even if logging fails, to free its CPU for the next examples.
-            # Foreground keeps the job until its pods are gone, so assert_job_removed waits too.
-            lightkube_client.delete(
-                job_class,
-                job_object.metadata.name,
-                namespace=namespace,
-                cascade=CascadeType.FOREGROUND,
-            )
-            assert_job_removed()
+            if request.config.getoption("--keep-jobs"):
+                logger.info(f"--keep-jobs is set, not deleting {job_object.metadata.name}")
+            else:
+                # Always delete the job, even if logging fails, to free its CPU for the next
+                # examples. Foreground keeps the job until its pods are gone, so
+                # assert_job_removed waits too.
+                lightkube_client.delete(
+                    job_class,
+                    job_object.metadata.name,
+                    namespace=namespace,
+                    cascade=CascadeType.FOREGROUND,
+                )
+                assert_job_removed()
     await ops_test.model.wait_for_idle(
         apps=[APP_NAME], status="active", raise_on_blocked=True, timeout=60 * 10
     )
