@@ -299,9 +299,15 @@ async def test_create_training_jobs(
         reraise=True,
     )
     def assert_job_removed():
-        """Asserts that the job was deleted."""
+        """Asserts that the job and its pods were deleted."""
+        name = job_object.metadata.name
         names = {j.metadata.name for j in lightkube_client.list(job_class, namespace=namespace)}
-        assert job_object.metadata.name not in names, f"{job_object.metadata.name} still exists"
+        assert name not in names, f"{name} still exists"
+        pods = lightkube_client.list(
+            Pod, namespace=namespace, labels={"jobset.sigs.k8s.io/jobset-name": name}
+        )
+        pod_names = [pod.metadata.name for pod in pods]
+        assert not pod_names, f"{name} pods still exist: {pod_names}"
 
     create_training_job()
     try:
@@ -316,13 +322,15 @@ async def test_create_training_jobs(
                 logger.info(f"--keep-jobs is set, not deleting {job_object.metadata.name}")
             else:
                 # Always delete the job, even if logging fails, to free its CPU for the next
-                # examples. Foreground keeps the job until its pods are gone, so
-                # assert_job_removed waits too.
+                # examples; assert_job_removed waits until its pods are gone.
+                # Use Background, not Foreground: Trainer 2.1 re-creates the JobSet of a finished
+                # TrainJob that still exists, so a Foreground deletion never completes.
+                # Fixed upstream in Trainer 2.2 (https://github.com/kubeflow/trainer/pull/3013).
                 lightkube_client.delete(
                     job_class,
                     job_object.metadata.name,
                     namespace=namespace,
-                    cascade=CascadeType.FOREGROUND,
+                    cascade=CascadeType.BACKGROUND,
                 )
                 assert_job_removed()
     await ops_test.model.wait_for_idle(
